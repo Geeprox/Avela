@@ -1,0 +1,49 @@
+#identity { gap:8px; max-width:134px; padding-inline:5px; font-size:14px }
+#identity span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.portrait { display:inline-grid; place-items:center; border:1px solid #ead2a570; width:30px; height:30px; border-radius:50%; color:var(--gold); background:#13252379; flex:none; font:16px/1 var(--serif) }
+#sheet .learner-row { display:flex; align-items:center; gap:16px; border-bottom:1px solid var(--edge); width:100%; padding-block:15px; font-size:18px; justify-content:flex-start }
+.learner-row span:nth-child(2) { overflow-wrap:anywhere }
+.learner-row small { margin-left:auto; flex:none; font-size:13px; color:var(--gold) }
+.learner-row .portrait { width:44px; height:44px; font-size:22px }
+#sheet[data-panel=login] label { display:block; margin:18px 0 8px }
+#sheet #loginIssue:empty { display:none }
+@media (max-width:1050px) {
+  #identity span:last-child { display:none }
+  #identity { padding:0; min-width:31px }
+}
+@media (max-width:370px) {
+  #identity .portrait { width:26px; height:26px; font-size:14px }
+}
+
+#bookshop { background-image:url(scenes/bookshop.webp); background-position:62% 42% }
+#generated { width:100%; height:100%; position:absolute; inset:0; object-fit:cover; object-position:68% 45%; pointer-events:none }
+.rendering { color:var(--gold); font-size:14px }
+#airport { background-image:url(scenes/airport.webp); background-position:62% 42% }
+#place span { min-width:0 }
+#place strong,#place small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:22vw }
+#sheet .destination { font:normal 26px/1.45 var(--serif); letter-spacing:.025em; margin:.4em 0; overflow-wrap:anywhere }
+.plan-block { margin:20px 0 16px; padding-top:16px; border-top:1px solid var(--edge); overflow-wrap:anywhere }
+#sheet .plan-block h3,.plan-block label[for] { color:var(--gold); font-weight:500; font-size:15px; letter-spacing:.065em }
+#sheet .plan-block p { margin:10px 0 4px }
+.plan-block small,.next-scene small { line-height:1.6; font-size:14px; color:#c3c7bf }
+#sheet .next-scene { display:grid; justify-items:start; gap:9px; width:100%; padding:18px 20px; border:1px solid #d3bf913b; border-radius:17px; background:linear-gradient(115deg,#68837830,#17221d33); text-align:left; line-height:1.65; overflow-wrap:anywhere }
+.next-scene strong { font:23px/1.5 var(--serif); color:#fff8e6 }
+.next-scene b { font-size:14px; font-weight:500; color:var(--gold) }
+#sheet .next-scene { justify-content:stretch; grid-template-columns:minmax(0,1fr) }
+.next-scene span { overflow-wrap:anywhere }
+#sheet[data-panel=plan] .kicker { overflow-wrap:anywhere }
+@media(max-width:1060px) and (min-width:661px) {
+  nav button { padding-inline:10px }
+  .tools { gap:0 }
+  .tools i { display:none }
+  #language { max-width:3em }
+}
+@media(max-width:900px) and (min-width:661px) {
+  nav button span { display:none }
+  nav button { width:40px }
+  #identity span:last-child { display:none }
+}
+@media(max-width:660px) {
+  #place small,#place strong { max-width:34vw }
+  #bookshop,#airport { background-position:69% 50% }
+}

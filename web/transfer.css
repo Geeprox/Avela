@@ -1,0 +1,56 @@
+#sheet[data-panel=transfer] {
+  width:min(488px,calc(100% - 24px));
+  margin:auto;
+  border-radius:25px;
+  max-height:calc(100dvh - 44px);
+  background:linear-gradient(152deg,#22332ffd,#111e1dfd 70%);
+  border:1px solid #ead2a535;
+  scrollbar-color:#ecc48c60 transparent;
+  overflow-wrap:anywhere;
+}
+@media(min-width:940px) {
+  #sheet[data-panel=transfer] {
+    margin:auto auto auto clamp(30px,6vw,118px);
+    box-shadow:16px 36px 110px #0008;
+  }
+  #sheet[data-panel=transfer]::backdrop {
+    background:linear-gradient(105deg,#031312a3,#04151135 68%,#06100f2b);
+    backdrop-filter:blur(2px);
+  }
+}
+#sheet[data-panel=transfer] .sheetBody { padding:18px 26px 20px }
+#sheet[data-panel=transfer] h2 { font-weight:450; font-size:21px }
+#sheet .transfer-lead {
+  padding:24px 26px 26px;
+  margin:16px -26px;
+  border-block:1px solid #ead2a534;
+  background:linear-gradient(94deg,#13201ffd 0%,#13201ed6 48%,#111d1a7d),
+             url(scenes/train.webp) 72% 48% / cover;
+}
+#sheet .transfer-lead small, #sheet .transfer-summary small {
+  color:var(--gold); font-size:13px; line-height:1.55; letter-spacing:.04em;
+}
+#sheet .transfer-lead p {
+  font:clamp(24px,5.6vw,30px)/1.28 var(--serif);
+  color:var(--ivory); margin:14px 0 0; text-shadow:0 2px 12px #000a; text-wrap:pretty;
+}
+#sheet .transfer-intent { display:flex; align-items:center; justify-content:space-between; gap:14px }
+#sheet .transfer-intent p { margin:2px 0 }
+#sheet .transfer-intent button { font-size:14px; flex:none; min-height:38px; color:var(--gold) }
+#sheet .transfer-help { border-inline-start:2px solid var(--gold); padding-inline-start:13px; color:#f6e3c9 }
+#sheet #transferAnswer { margin:10px 0 14px; line-height:1.55; min-height:90px }
+#sheet #transferSupport { margin-bottom:6px }
+#sheet #studyMaterial, #sheet #studyNote { margin:10px 0 0; width:100% }
+#sheet #studyNote { font-size:15px }
+#sheet #studyNote + p { margin:12px 0 4px; color:#b4c0b7 }
+#sheet #trialAlert:empty { display:none }
+#sheet .transfer-reply { color:var(--gold); font:22px/1.4 var(--serif); margin:20px 0 }
+#sheet .transfer-summary { padding:16px 0 2px; margin-top:14px; border-top:1px solid var(--edge) }
+#sheet .transfer-summary p { margin:5px 0; font-size:13px; color:#d8dfd5 }
+#sheet .transfer-skip { margin:8px auto 0; display:flex; min-height:42px; font-size:14px; color:#d0d8cf }
+@media(max-width:560px) {
+  #sheet[data-panel=transfer] { max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px) }
+  #sheet[data-panel=transfer] .sheetBody { padding:14px 20px 12px }
+  #sheet .transfer-lead { margin:12px -20px; padding:18px 20px }
+  #sheet .transfer-intent { gap:10px }
+}

@@ -1,0 +1,978 @@
+import {createPlanning} from './planning.js'
+import {createScenes} from './scenarios.js'
+import {ico} from './icons.js'
+import {Thread,restrictions,sampleWithGaps} from './thread.js'
+import {createVoice} from './voice.js'
+import {createTide} from './tide.js'
+import {createCoast} from './coast.js'
+import {createFolio} from './folio.js'
+import {createTransfer} from './transfer.js'
+import {createJournal} from './memory.js'
+import {identityMenu,storedSession,enterSession} from './learners.js'
+
+const $ = id => document.getElementById(id)
+const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const button = (action,label,style='outline',icon='',value='') =>
+  `<button class="${style}" data-act="${action}" data-value="${esc(value)}">${icon ? ico(icon,18) : ''}${esc(label)}</button>`
+for (const el of document.querySelectorAll('[data-icon]')) el.insertAdjacentHTML('afterbegin',ico(el.dataset.icon))
+const artwork = {
+  coast:{title:'海岸夜车'},
+  tide:{title:'潮汐'},
+  bookshop:{title:'旧书店'},
+  airport:{title:'清晨候机厅'},
+  harbour:{title:'雨中港湾',clip:'Well, look at that view. When do we ever get to slow down like this?',meaning:'你看这景色。我们平时哪有机会像这样慢下来？'},
+  train:{title:'海边站台',clip:'That’s our train. Or we could stay and catch the sunset.',meaning:'我们的车到了。要不留下来看日落？'}
+}
+const welcome = {
+  '英语':['What’s on your<br><em>mind today?</em>','今天，想聊点什么？'],
+  '日语':['今日は何を<br><em>話そうか。</em>','今天，想聊点什么？'],
+  '法语':['De quoi veux-tu<br><em>parler aujourd’hui ?</em>','今天，想聊点什么？'],
+  '西班牙语':['¿De qué te gustaría<br><em>hablar hoy?</em>','今天，想聊点什么？']
+}
+const tokenFromURL = location.hash.slice(1)
+history.replaceState(null,'',location.pathname)
+// NAS 档案标识只属于当前浏览器，不出现在 URL、手记或模型输入中。
+let ticket = tokenFromURL
+try {
+  if (ticket) sessionStorage.setItem('avela',ticket)
+  else ticket = sessionStorage.getItem('avela')
+  if (!ticket) {
+    ticket = localStorage.getItem('avela.learner')
+    if (!ticket) {
+      ticket = Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
+      localStorage.setItem('avela.learner',ticket)
+    }
+  }
+} catch {}
+const session=storedSession()
+const person=session ? await api('learners/current').catch(err=>{
+  if(err.status===401) enterSession()
+  document.getElementById('line').textContent='暂时无法打开你的档案，请刷新重试。'
+  throw err
+}) : null
+const prefix = person ? 'avela.'+person.id+'.' : 'avela.'
+function read(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(prefix + key)) ?? fallback }
+  catch { return fallback }
+}
+function save(key, value) {
+  try { localStorage.setItem(prefix + key, JSON.stringify(value)); return true }
+  catch { return false }
+}
+const tide=createTide($('tide'))
+const coast=createCoast(document.querySelector('#coast canvas'))
+const prefs = {language:'英语', scene:'coast', eagerness:'low',...read('preferences',{})}
+if (!Object.hasOwn(artwork,prefs.scene) || (prefs.scene==='harbour' && !prefs.portrait)) prefs.scene = 'coast'
+const audioScene=()=>['coast','tide'].includes(prefs.scene)?'harbour':prefs.scene
+if (typeof prefs.language !== 'string' || !prefs.language.trim()) prefs.language = '英语'
+let notes = read('notes',[])
+if (!Array.isArray(notes)) notes = []
+let thread = new Thread()
+let account = {key:'checking',models:{}}
+let mode='home', comparison=false, openingRequest=null, studyId
+let view = 'film', writing = false, goal = '', captions = true
+let preview = false, translated = false, voice, pending, lastError = ''
+let allowText = false, currentPanel = '', popupTimer, tick
+const entries=()=>mode==='learn' ? thread.entries.slice(thread.start) : thread.entries
+const folio=createFolio({
+  read:()=>({items:thread.entries.slice(thread.start),heading:$('line').textContent,why:$('translation').textContent}),
+  change:()=>renderBackdrop()
+})
+
+async function api(path, body = {}, signal) {
+  const keepalive=body.background===true || path==='plan/cancel'
+  const input=session ? {...body,learnerSession:session} : body
+  if (body.background===true) {
+    // Stay below the browser's shared keepalive quota, including JSON overhead.
+    const head=new TextEncoder().encode(JSON.stringify({...input,messages:[]})).length
+    input.messages=sampleWithGaps(body.messages,{maxBytes:60000-head})
+  }
+  const response = await fetch('api/'+path, {
+    method:'POST', signal, keepalive, body:JSON.stringify(input),
+    headers:{'Authorization':'Bearer '+ticket,'Content-Type':'application/json'}
+  })
+  const data = await response.json()
+  if (!response.ok) {
+    if (response.status===401 && session && !path.startsWith('learners/')) {
+      const current = await api('learners/current').catch(e=>e.status===401 ? null : true)
+      if (!current) enterSession()
+    }
+    if (response.status === 409 && ['live','chat','transfer'].includes(path)) journal.reload()
+    throw Object.assign(new Error('Request failed'), {safeMessage:data.error,status:response.status})
+  }
+  return data
+}
+const reason = err => err.safeMessage || '未能连接 Mac 上的 Avela。请检查启动窗口。'
+const ready = () => ['keychain','env'].includes(account.key)
+async function refresh() {
+  try { account = await api('status') }
+  catch (err) { account = {key:'offline',models:{},message:reason(err)} }
+  renderConnection()
+  renderContent(false)
+}
+function renderConnection() {
+  $('connection').textContent = {checking:'正在检查设置',env:'密钥已配置',keychain:'密钥已配置',missing:'连接 OpenAI',unavailable:'检查钥匙串',offline:'服务未连接'}[account.key]
+  $('connection').hidden=ready() || account.key==='checking'
+}
+function notice(text) {
+  clearTimeout(popupTimer)
+  $('toast').textContent = text
+  $('toast').classList.add('show')
+  popupTimer = setTimeout(() => $('toast').classList.remove('show'),3800)
+}
+function sheet(title,content,panel='') {
+  currentPanel = panel
+  $('sheet').dataset.panel = panel
+  $('title').textContent = title
+  $('inside').innerHTML = content
+  if (!$('sheet').open) $('sheet').showModal()
+  $('sheet').scrollTop = 0
+}
+function close() {
+  currentPanel = ''
+  $('sheet').close()
+}
+$('sheet').addEventListener('click', e => {
+  if (e.target === $('sheet')) close()
+})
+
+function arrival() {
+  const plan=planning.current()?.plan
+  const loading=person && (!$('studio').dataset.memory || (journal.revision()!==null && !$('studio').dataset.plan))
+  const title=plan?.today?.title || (plan?'欢迎回来。':'很高兴认识你。')
+  $('speaker').textContent='Elena'
+  $('role').textContent=prefs.language+' · 私人教师'
+  $('line').textContent=loading?'你好。':title
+  $('line').classList.toggle('long-title',title.length>10)
+  $('translation').textContent=loading?'正在打开你的课堂…':
+    plan?.today?.why || plan?.focus || '我们慢慢聊。中文、'+prefs.language+'都可以。'
+  const start=button('beginClass',loading?'读取进度…':plan?'继续学习':'和 Elena 见面','join','mic')
+  return start+button('scene','更多方式','casual','lines')
+}
+function goFree() {
+  if (busyClass()) return
+  close()
+  stopPreview()
+  studio.reset()
+  mode='free'
+  comparison=false
+  thread.separate()
+  writing=false
+  switchView('film')
+}
+function busyClass() {return !!(pending || voice)}
+async function beginClass(guest=false) {
+  if (busyClass()) return
+  if (!person && !guest) return actions.learners()
+  if (account.key==='checking' || !$('studio').dataset.memory) await opened
+  if (!ready()) return settings()
+  if (planning.pending()) return planning.actions.plan()
+  if (person && !planning.current() && journal.revision()!==null) await planning.sync()
+  const record=planning.current()
+  if (person && !record && journal.revision()!==null) return notice('暂时读不到进度，可先只聊天。')
+  const adapt=record && (!record.version || record.automatic)
+  const study=record?.study
+  const compare=!record ? '' : study && study.status!=='active' ?
+    '<small>可以在「我的学习」中'+(study.status==='paused'?'恢复比较':'查看 Elena 的练法提议')+'。</small>' :
+    '<label class="mini"><input type="checkbox" id="comparison">'+(study?'这次继续比较练法':'想听听 Elena 的练法提议')+'</label>'+
+    '<small>'+(study?esc(study.question)+'　可随时停止。':'先商量做法与投入，由你决定是否参加。')+'</small>'
+  sheet('和 Elena 见面',
+    '<p class="kicker">'+esc(person?.name || '访客')+'　·　'+esc(prefs.language)+'</p>'+
+    (thread.entries.length?'<p class="sub">开始后会清空当前对话。</p>':'')+
+    '<input id="firstWords" aria-label="先告诉 Elena" placeholder="想先说点什么？可留空" maxlength="1200">'+
+    button('meetVoice','接通语音','primary','mic')+button('meetText','用文字开始','outline','keyboard')+
+    '<p id="classIssue" role="alert" class="alert"></p>'+
+    (record?'<label class="mini"><input type="checkbox" id="reviewClass" '+(adapt?'checked':'')+'>记住学习进展，自动调整课程</label>':'')+
+    '<details><summary>本次偏好</summary>'+journal.option()+
+    compare+'</details>','begin')
+  $('firstWords').dataset.version=String(record?.version)
+}
+async function enterClass(voiceMode) {
+  if (busyClass()) return
+  const first=$('firstWords'),option=$('reviewClass')
+  if (!first || first.disabled) return
+  if ($('draft').value.trim()) {
+    $('classIssue').textContent='还有未发送的文字，请先发出或清空草稿。'
+    return
+  }
+  const record=planning.current()
+  const writingPlan=person && journal.revision()!==null
+  if (writingPlan && (!record || !option || String(record.version)!==first.dataset.version)) return beginClass()
+  first.disabled=true
+  const issue=$('classIssue')
+  const revision=journal.revision()
+  const initial=restrictions([{role:'user',text:first.value}])
+  try {
+    if (writingPlan && !initial.privateSession && !initial.noAssessment) await planning.configure(option.checked)
+    if (!first.isConnected || !$('sheet').open || journal.revision()!==revision) return
+    mode='learn'
+    comparison=!!$('comparison')?.checked && !$('privateLesson')?.checked && !initial.noAssessment && !initial.privateSession
+    studyId=comparison ? record?.study?.id : undefined
+    practice.invalidate()
+    journal.invalidate()
+    studio.reset()
+    goal=lastError=''
+    thread=new Thread()
+    allowText=true
+    const message=first.value.trim()
+    if (voiceMode) {
+      if (message) {
+        thread.entries.push({role:'user',text:message,language:prefs.language})
+        const stopping=respectLimits()
+        if (stopping) await stopping
+        if (!first.isConnected || !$('sheet').open || journal.revision()!==revision) return
+      }
+      start()
+    } else if (message) {
+      $('draft').value=message
+      beginWriting()
+      send()
+    } else beginWriting(true)
+  } catch (err) {
+    first.disabled=false
+    issue.textContent=reason(err)
+    if (err.status===409) planning.sync()
+  }
+}
+function renderBackdrop() {
+  for (const shot of document.querySelectorAll('.shot')) shot.classList.toggle('on',prefs.scene===shot.id)
+  $('studio').classList.toggle('quiet',!!prefs.still)
+  $('tide').classList.toggle('on',prefs.scene==='tide')
+  const motion=prefs.still?'still':'live'
+  tide.show(!folio.open() && prefs.scene==='tide' && motion)
+  coast.show(!folio.open() && prefs.scene==='coast' && motion)
+}
+function renderFrame() {
+  const home=mode==='home' && !voice && !writing && !preview && !thread.entries.length
+  $('studio').classList.toggle('arrival',home)
+  $('text').hidden=home
+  $('film').querySelector('span').textContent=home?'今日课堂':view==='text'||voice||thread.entries.length?'课堂':'今日课堂'
+  $('film').setAttribute('aria-label',$('film').querySelector('span').textContent)
+
+  document.querySelector('nav').hidden=home && !person
+  $('film').hidden=home
+  const journey=document.querySelector('nav [data-act=plan]')
+  journey.hidden=!person
+  $('language').textContent = prefs.language
+  renderBackdrop()
+  for (const id of ['film','text']) $(id).setAttribute('aria-pressed',String(id === view))
+  $('studio').classList.toggle('transcript',view === 'text')
+  $('studio').classList.toggle('writing',writing)
+  $('composer').hidden = !writing
+  const where=studio.current()
+  const choosing=where && !voice && thread.entries.length===thread.start
+  $('place').innerHTML = choosing ? ico('frame')+'换个情境' : !where ? ico('frame')+'情境' : ico('pin') + '<span><small>'+esc(where.place.toUpperCase())+'</small><strong>'+esc(where.title)+'</strong></span>'+ico('down',15)
+  renderConnection()
+}
+function controls() {
+  const active = voice?.phase === 'active'
+  const closing = voice?.phase === 'closing'
+  const label = !voice ? (thread.entries.length>thread.start ? '接着聊' : mode==='learn' ? '开始练习' : '开始对话')
+    : active ? (voice.muted ? '恢复收音' : '静音') : closing ? '正在结束' : '取消连接'
+  $('talkLabel').textContent = label
+  $('talk').setAttribute('aria-label',label)
+  $('talk').innerHTML = ico(!voice ? 'mic' : active ? (voice.muted ? 'mute' : 'mic') : 'stop')
+  $('talk').classList.toggle('muted',!!voice?.muted)
+  $('talk').disabled = !!pending || closing
+  $('write').disabled = closing
+  $('finish').hidden = !voice && !thread.entries.length && !thread.receipts.length
+  $('place').disabled = !!voice || !!pending
+  $('finish').disabled = closing || !!pending
+  $('finish').classList.toggle('hangup',!!voice)
+  $('finish').innerHTML = voice ? ico('stop',16,true)+'结束' : ico('flag',17)+'回顾'
+  $('send').innerHTML = ico(pending ? 'stop' : 'send')
+  $('send').setAttribute('aria-label',pending ? '停止等待' : '发送')
+  $('draft').readOnly = !!pending && pending!==openingRequest
+  activity()
+}
+function sound() {
+  const live=voice?.phase==='active'
+  const output=live && !voice.blocked ? voice.output || 0 : 0
+  const input=live && !voice.muted ? voice.input || 0 : 0
+  coast.respond(output)
+  tide.respond(output,input,!!pending || !!voice?.busy || voice?.phase==='connecting')
+  $('moment').classList.toggle('voiceMeter',live && !prefs.still)
+  if(live) {
+    const power=Math.sqrt($('speaker').textContent==='我'?input:output)
+    $('moment').style.setProperty('--sound',String(Math.min(1.5,.47+power*1.8)))
+    $('talk').style.setProperty('--input',Math.min(10,Math.sqrt(input)*14)+'px')
+  } else {
+    $('moment').style.removeProperty('--sound')
+    $('talk').style.removeProperty('--input')
+  }
+}
+function activity() {
+  sound()
+  $('talk').classList.toggle('speaking',!!voice?.user)
+  $('moment').classList.toggle('playing',!!voice?.assistant || !$('sample').paused)
+  $('resume').hidden = !voice?.blocked
+  const states = {requesting:'等待麦克风授权',connecting:'正在连接 Elena',closing:'正在结束'}
+  let status = pending ? 'Elena 正在回复' : ''
+  if (voice) {
+    status = states[voice.phase]
+    if (voice.phase === 'active') {
+      const seconds = Math.floor((performance.now()-voice.began)/1000)
+      const clock = [Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':')
+      status = (voice.muted ? '已静音' : voice.user ? '正在收音' : voice.assistant ? 'Elena 在说话' : voice.busy ? '正在思考' : '麦克风已开') + '  ·  ' + clock
+    }
+  }
+  if ($('status').textContent !== status) $('status').textContent = status || ''
+}
+function transcript(items) {
+  return items.map(item =>
+    `<p class="past ${item.role === 'user' ? 'me' : ''}" dir="auto"><small>${item.role === 'user' ? '我' : 'Elena'}${item.voice ? ' · 转写' : ''}</small>${esc(item.text)}</p>`
+  ).join('')
+}
+
+function renderContent(forceBottom=true) {
+  const scene = artwork[audioScene()], items = entries(), latest = items.at(-1)
+  const holder = $('content')
+  const follow = forceBottom || holder.scrollHeight - holder.scrollTop - holder.clientHeight < 54
+  const transcriptMode = view === 'text'
+  const hide = voice && !transcriptMode && !captions
+  const invitation = !latest && !voice && !preview
+  const past = transcriptMode ? transcript(items.slice(0,-1)) : ''
+  if (past !== renderedPast) {
+    $('history').innerHTML = past
+    renderedPast = past
+  }
+  $('speaker').textContent = !preview && latest?.role === 'user' ? '我' : 'Elena'
+  $('role').textContent = preview ? '英语原声 · 预录' : (studio.current() && (invitation?'情境练习':studio.current().title)) ||
+    ({learn:prefs.language+' · 私人教师',free:'只聊天'}[mode] || 'AI 私人教师')
+  $('moment').classList.toggle('welcome',invitation && view === 'film')
+  $('moment').classList.toggle('compact',!preview && (latest?.text.length > 115 || prefs.language === '日语'))
+  const line = $('line'), sub = $('translation')
+  line.hidden = !!hide
+  sub.textContent = ''
+  let tools = ''
+  line.classList.remove('long-title')
+  if (invitation && mode==='home') {
+    tools=arrival()
+  } else if (invitation && (mode==='learn')) {
+    const exercise=studio.current()
+    line.textContent=exercise?.title || (pending?'':'你好。')
+    sub.textContent=exercise?.situation || ''
+    if (lastError && writing && !pending) tools=button('retryOpening','请 Elena 重新开始','','play')
+    if (exercise && !writing) tools=studio.pictureAction()
+  } else if (preview) {
+    line.textContent = scene.clip
+    if (translated) sub.textContent = scene.meaning
+    const paused = $('sample').paused
+    tools = button('audio',paused?'播放':'暂停','',paused?'play':'pause') +
+      button('translation',translated?'收起译文':'看译文','','translate') + button('back','返回','','close')
+  } else if (invitation) {
+    const words = Object.hasOwn(welcome,prefs.language) ? welcome[prefs.language] : ['今天想聊<em>什么？</em>',prefs.language]
+    line.innerHTML = words[0]
+    sub.textContent = goal || words[1]
+    if (prefs.language === '英语' && scene.clip && !studio.current()) tools += button('listen','听原声','','headset')
+    tools+=studio.pictureAction()
+    tools += button('goal',goal?'修改目标':'定个目标','','edit')
+    tools += practice.link(true) + button('journal',journal.label(),'','book')
+  } else {
+    line.textContent = latest?.text || ''
+    if (voice && !transcriptMode) tools += button('captions',captions?'隐藏字幕':'显示字幕','','captions')
+    if (latest && !hide) tools += button('save','摘入手记','','bookmark')
+    if (!voice && latest && !writing) tools += button('write','用文字回复','','keyboard')
+    if (writing && latest && !pending) tools += button('finish','回顾','','flag')
+  }
+  if (comparison && mode==='learn' && !pending) tools+=button('stopComparison',voice?'停止比较并挂断':'停止比较','','close')
+  if ($('utility').dataset.source !== tools) {
+    $('utility').innerHTML = tools
+    $('utility').dataset.source = tools
+  }
+  folio.update(!preview && !hide && (!!latest || mode==='home' && !pending && !voice))
+  if (follow) holder.scrollTop = holder.scrollHeight
+}
+let renderedPast = ''
+function render() {
+  renderFrame()
+  renderContent()
+  controls()
+}
+function switchView(next) {
+  folio.close()
+  view = next
+  render()
+}
+function stopPreview() {
+  preview = false
+  $('sample').pause()
+  $('sample').currentTime = 0
+}
+async function sample() {
+  const audio = $('sample')
+  if (!preview) {
+    audio.src = 'scenes/'+audioScene()+'.mp3'
+    preview = true
+    translated = false
+  }
+  if (!audio.paused) audio.pause()
+  else try { await audio.play() } catch { notice('原声暂时无法播放。') }
+  renderContent()
+  activity()
+}
+for (const event of ['ended','pause','play']) $('sample').addEventListener(event,() => {
+  if (preview) renderContent()
+  activity()
+})
+function leaveComparison(keepLast=false) {
+  comparison=false
+  studyId=undefined
+  practice.invalidate()
+  journal.invalidate()
+  if (voice) {
+    voice.next='leaving'
+    voice.session.end()
+  }
+  thread.start=Math.max(thread.start,thread.entries.length-(keepLast?1:0))
+  render()
+}
+async function stopComparison(keepLast=false) {
+  const active=studyId
+  leaveComparison(keepLast)
+  if (!active) planning.cancelProposal()
+  if (active && planning.current()?.study?.id===active) {
+    const stopped=await planning.changeStudy('pause')
+    if (!stopped) {
+      await planning.sync()
+      notice('本次已停止。请在「我的学习」核对比较状态。')
+      return
+    }
+  }
+  notice(active?'已暂停比较。可以继续普通课堂。':'已停止讨论练法。')
+  render()
+}
+function respectLimits() {
+  const limits=thread.limits()
+  const wasComparing=comparison
+  if (limits.noAssessment || limits.privateSession) {
+    planning.cancel()
+    journal.invalidate()
+  }
+  if (wasComparing && limits.stopComparison && !limits.privateSession && !limits.noAssessment)
+    return stopComparison(!voice)
+  if (limits.noAssessment || limits.privateSession || limits.stopComparison) comparison=false
+  if (voice?.phase==='active' && (limits.privateSession && voice.withHistory ||
+      limits.noAssessment && voice.teaching || wasComparing && !comparison)) {
+    voice.next='leaving'
+    voice.session.end()
+    notice('已停止语音。重新接通后会按刚才的要求继续。')
+  }
+}
+function context(reflection=false,identify=false) {
+  const custom=studio.current()
+  const limits=thread.limits()
+  const intent=limits.noAssessment?'free':mode==='home'?undefined:mode
+  const allowed=intent==='learn' && comparison && !limits.stopComparison && !limits.privateSession && journal.revision()!==null
+  return {language:prefs.language,eagerness:prefs.eagerness,goal,intent,
+    comparison:allowed,...allowed && studyId && {studyId},...limits.stopComparison && {stopComparison:true},
+    scene:custom?'custom':'free',
+    situation:custom ? [custom.title,custom.place,custom.role,custom.situation].filter(Boolean).join(' · ') : undefined,
+    memoryRevision:limits.privateSession?null:journal.revision(),
+    messages:thread.context({reflection,intent,identify:identify && !!person && journal.revision()!==null && intent!=='free',language:prefs.language})}
+}
+
+const journal = createJournal({
+  prefix,changed:()=>planning.sync(),saved:()=>planning.afterLesson(true),
+  api, ui:{sheet,close,button,esc,notice}, ready, busy:()=>!!(pending || voice),
+  nas:()=>!!account.nas,lesson:()=>context(true), language:()=>prefs.language, receipt:entry=>thread.receipts.push(entry),
+  separate() {
+    planning.cancel()
+    if (studio.personal()) {
+      studio.reset()
+      if (mode==='learn') mode='free'
+    }
+    practice.invalidate()
+    delete $('studio').dataset.plan
+    pending?.abort()
+    if (voice) {
+      voice.next = 'leaving'
+      voice.session.end()
+      notice('记忆设置已变化。请重新接通，让 Elena 使用最新资料。')
+    }
+    thread.separate()
+  },
+  rerender:()=>{renderFrame();renderContent(false)}
+})
+
+const practice = createTransfer({
+  api,ui:{sheet,close,button,esc,notice},ready,busy:()=>!!(pending || voice),
+  context:()=>context(true),receipt:entry=>thread.receipts.push(entry),
+  progress:()=>planning.current(),saveStudy:extra=>planning.changeStudy('save',extra),
+  save:(item,revision)=>journal.saveObservation(item,revision)
+})
+
+const teaching = {api,ready,busy:()=>!!(pending || voice),lesson:()=>context(true),
+  receipt:entry=>thread.receipts.push(entry),ui:{sheet,button,esc,close,notice,settings,
+    resetScene:()=>{comparison=false;studyId=undefined;studio.reset();thread.separate();practice.invalidate();journal.invalidate();pending?.abort();voice?.session.end();render()},rerender:()=>renderContent(false)}}
+const studio = createScenes({...teaching,prefs,apply(){
+  mode=studio.current()?'learn':'free'
+  thread.separate()
+  practice.invalidate()
+  journal.invalidate()
+  stopPreview()
+  close()
+  writing=false
+  switchView('film')
+}})
+const planning = createPlanning({...teaching,lesson:()=>context(true,true),person,stage:studio.stage,reload:journal.reload,begin:beginClass,
+  refreshHome() {
+    $('studio').dataset.plan='loaded'
+    const study=planning.current()?.study
+    if (comparison && (studyId ? study?.id!==studyId || study.status!=='active' : study?.status==='active'))
+      return leaveComparison()
+    if (mode==='home') render()
+  }
+})
+
+const usageInfo='<details><summary>用量与隐私</summary><p class="sub">语音按连接时长计费，静音也计时。文字、备课和配图另计。<a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">OpenAI 定价</a></p>'+
+  '<p class="sub">语音、近期对话和获准使用的资料会发送给 OpenAI。Avela 不保存录音，私人手记只在本浏览器。</p></details>'
+function settings() {
+  const status = {
+    keychain:'已存入这台 Mac 的钥匙串', env:'使用服务端环境变量', missing:'还未配置项目密钥',
+    unavailable:'钥匙串不可用', offline:account.message,checking:'正在检查本机服务'
+  }[account.key]
+  const editable = account.mac && account.key !== 'env' && !voice && !pending
+  const configure = editable ? button('configure',ready()?'更换项目密钥':'在 Mac 上填写 API Key','primary') +
+    (account.key === 'keychain' ? button('remove','移除密钥') : '') : ''
+  sheet('设置',
+    '<div class="block"><label for="pace">接话节奏</label><select id="pace">'+
+    Object.entries({low:'多等一会儿',medium:'自然接话',high:'尽早接话'}).map(([value,text])=>
+      `<option value="${value}" ${prefs.eagerness === value ? 'selected' : ''}>${text}</option>`).join('')+'</select></div>'+
+    '<div class="block"><label for="artwork">课堂背景</label><select id="artwork">'+
+    Object.entries(artwork).map(([key,item])=>'<option value="'+key+'" '+(prefs.scene===key?'selected':'')+'>'+item.title+'</option>').join('')+'</select></div>'+
+    '<label class="still"><input id="still" type="checkbox" '+(prefs.still?'checked':'')+'>暂停背景动效</label>'+
+    button('notes','私人手记','row','book')+button('journal','教师记忆','row','spark')+
+    '<details '+(ready()?'':'open')+'><summary>OpenAI 连接</summary><p>'+esc(status)+'</p>'+configure+
+    '<p class="sub">'+esc(account.models.live || '')+'　'+esc(account.models.teacher || '')+'</p>'+
+    (ready()?button('check','检查模型访问'):'')+button('refresh','更新状态')+'</details>'+
+    '<p id="local" role="status"></p>'+usageInfo,'settings')
+}
+async function changeKey(action) {
+  if (voice || pending || !account.mac || account.key === 'env') return
+  const current = $('local')
+  current.textContent = '请处理 Mac 上的钥匙串窗口。'
+  for (const el of $('inside').querySelectorAll('button')) el.disabled = true
+  try {
+    const data = await api(action)
+    account.key = data.key
+    renderConnection()
+    if (current.isConnected) {
+      settings()
+      $('local').textContent = data.changed ? '已更新。' : '未作更改。'
+    }
+  } catch (error) {
+    if (current.isConnected) { settings(); $('local').textContent = reason(error) }
+  }
+}
+function chooseGoal() {
+  sheet('今天想练什么？',
+    '<textarea id="goal" aria-label="今天的目标" maxlength="1200" placeholder="比如，怎么自然地追问一句？">'+esc(goal)+'</textarea>'+
+    (voice?'<p class="sub">通话中直接告诉 Elena。这里的调整下次接通生效。</p>':'')+
+    button('setGoal','完成','primary'))
+}
+function languages() {
+  sheet('想练哪门语言？',Object.keys(welcome).map(lang=>button('setLanguage',lang,'row',lang === prefs.language?'check':'',lang)).join('')+
+    '<input id="other" maxlength="40" aria-label="其他语言" placeholder="其他语言，如意大利语">'+
+    button('setLanguage','使用这门语言','primary'))
+}
+function openNotes() {
+  sheet('私人手记',button('journal','教师记忆','row','book')+
+    '<textarea id="memo" maxlength="6000" placeholder="记下没说出口的话…" aria-label="写手记"></textarea>'+
+    button('saveMemo','保存手记','primary')+'<div class="notes">'+
+    notes.map((note,i) => `<div class="block"><h3>${esc(note.language)} · ${esc(note.date)}</h3><p class="note" dir="auto">${esc(note.text)}</p><div class="lineActions">${button('erase','删除','','trash',i)}</div></div>`).join('')+'</div>')
+}
+function addNote(text) {
+  if (!text?.trim()) return false
+  const next = [{text,language:prefs.language,date:new Date().toLocaleDateString('zh-CN')},...notes]
+  if (!save('notes',next)) return false
+  notes = next
+  return true
+}
+function noteError() {
+  let error = $('noteError')
+  if (!error) {
+    error = document.createElement('p')
+    error.className = 'alert'
+    error.id = 'noteError'
+    $('memo').after(error)
+  }
+  error.textContent = '无法保存更改，请检查浏览器存储。'
+}
+function recap() {
+  const history = thread.entries
+  const receipts = thread.receipts.map(({title,usage}) => {
+    const quantity = usage?.images ? usage.images+' 张' : Number.isFinite(usage?.seconds) ? usage.seconds+' 秒' :
+      Number.isSafeInteger(usage?.total_tokens) ? usage.total_tokens+' tokens' : '未返回用量'
+    return '<div class="row">'+esc(title)+'<span>'+quantity+'</span></div>'
+  }).join('')
+  const input=context(true)
+  const graded=person && input.intent!=='free' && input.memoryRevision!==null
+  const panel=practice.link()+journal.reviewLink()
+  sheet('课堂回顾',
+    (graded?'<div id="courseStatus">'+planning.summary()+'</div>':'')+
+    (!history.length && !graded?'<p>还没有对话。</p>':'')+
+    (lastError ? '<p class="alert">'+esc(lastError)+'</p>' : '')+
+    (history.length || receipts ? button('reset',person?'回到今日课堂':'结束并清空对话','primary') : button('close','返回','primary'))+
+    (graded && (history.length || receipts)?'<details id="extras"><summary>更多</summary>':'')+
+    (history.length?'<details id="transcript"><summary>本次对话</summary><div class="notes">'+transcript(history)+'</div></details>':'')+
+    (panel?'<details id="followup"><summary>课后练习与记忆</summary>'+panel+'</details>':'')+
+    (receipts?'<details id="receipts"><summary>本次用量</summary>'+receipts+'</details>':'')+
+    (graded && (history.length || receipts)?'</details>':''),'recap')
+  journal.onRecap()
+}
+function handleVoice(call,event) {
+  if (voice !== call) return
+  if (event.type === 'usage') {
+    thread.receipts.push({title:'后台分析',usage:{total_tokens:event.tokens}})
+    return
+  }
+  if (event.type === 'fragment') {
+    thread.fragment(event)
+    if (event.role==='user') respectLimits()
+    journal.invalidate(event.role === 'user')
+    renderContent(false)
+    return
+  }
+  if (event.type === 'notice') { notice(event.message); return }
+  if (event.type === 'end') {
+    clearInterval(tick)
+    voice = null
+    if (call.began || event.confirmed) thread.receipts.push({
+      title:event.confirmed ? '语音 · 服务端已结束' : '语音 · 未收到结束回执', usage:event.usage
+    })
+    lastError = event.message || ''
+    if (call.next === 'write') beginWriting()
+    else render()
+    if (call.began && !lastError && call.next!=='write' && call.next!=='leaving' && thread.entries.slice(thread.boundary).some(m=>m.role==='user')) planning.afterLesson()
+    if (call.next === 'review') recap()
+    else if (lastError) notice(lastError)
+    return
+  }
+  if (event.type === 'state') {
+    call.phase = event.value
+    if (event.value === 'active') {
+      call.began = performance.now()
+      tick = setInterval(activity,1000)
+    }
+    controls()
+    renderContent()
+  } else {
+    if (event.type === 'speaking') call[event.role] = event.active
+    if (event.type === 'busy') call.busy = event.value
+    if (event.type === 'blocked') call.blocked = event.value
+    activity()
+  }
+}
+function start() {
+  if (voice || pending || !ready()) return
+  close()
+  stopPreview()
+  writing = false
+  lastError = ''
+  const params = context()
+  practice.invalidate()
+  journal.invalidate()
+  thread.beginAudio(params.language)
+  const call = {phase:'requesting', muted:false,withHistory:params.memoryRevision!==null,teaching:params.intent==='learn'}
+  const version=planning.current()?.version
+  function allowed() {
+    const now=context()
+    return voice===call && call.phase==='active' && params.intent==='learn' && now.intent==='learn' &&
+      now.memoryRevision!==null && now.memoryRevision===params.memoryRevision && now.language===params.language &&
+      version!==undefined && planning.current()?.version===version
+  }
+  call.session = createVoice({audio:$('audio'),
+    onLevels(output,input) {
+      if (voice!==call) return
+      call.output=output
+      call.input=input
+      sound()
+    },
+    exchange:(sdp,signal) => api('live',{...params,sdp},signal),
+    async lookup(query,signal) {
+      if (!allowed()) return
+      const {language,intent,memoryRevision}=params
+      const result=await api('lesson/recall',{language,intent,memoryRevision,version,query},signal)
+      if (allowed() && !signal.aborted) return result
+    },
+    onEvent:e => handleVoice(call,e)})
+  voice = call
+  render()
+  call.session.start()
+}
+function talk() {
+  if (voice) {
+    if (voice.phase !== 'active') return voice.session.end()
+    voice.muted = !voice.muted
+    voice.input=0
+    voice.session.mute(voice.muted)
+    controls()
+    return
+  }
+  if (pending) return
+  stopPreview()
+  renderContent()
+  if (!ready()) return settings()
+  const summary = [prefs.language,goal].filter(Boolean).join(' · ')
+  sheet(studio.current()?.title || '语音对话','<p class="note">'+esc(studio.current()?.situation || summary)+'</p>'+journal.option()+
+    button('start','接通语音','primary','mic'),'connect')
+}
+function beginWriting(opening=false) {
+  close()
+  stopPreview()
+  writing = true
+  switchView('text')
+  if (opening) return send(true)
+  $('draft').focus()
+}
+function toggleWriting() {
+  if (voice) return sheet('改用文字？','<p>先结束当前语音，保留转写，接着用文字聊。</p>'+
+    button('handoff','结束语音并打字','primary')+button('close','继续通话'))
+  if (writing) {
+    writing = false
+    render()
+  } else openKeyboard()
+}
+function openKeyboard() {
+  if (studio.current() && mode==='learn' && !thread.context().length && !$('draft').value.trim()) {
+    if (!ready()) return settings()
+    return sheet(studio.current()?.title || '情境练习',
+      '<p>'+esc(studio.current()?.situation || '')+'</p>'+journal.option()+button('startText','请 Elena 开始','primary','keyboard'),'connect')
+  }
+  beginWriting()
+}
+async function send(opening=false) {
+  if (pending) return pending.abort()
+  if (voice || !writing) return
+  const text = $('draft').value.trim()
+  if (!opening && !text) return $('draft').focus()
+  if (!ready()) return settings()
+  if (!allowText) return sheet('发送给 Elena',journal.option()+button('consent','发送','primary'),'connect')
+  stopPreview()
+  practice.invalidate()
+  journal.invalidate()
+  const language = prefs.language
+  const request = new AbortController()
+  pending = request
+  if (opening) openingRequest=request
+  lastError = ''
+  if (!opening) {
+    thread.entries.push({role:'user',text,language})
+    const stopping=respectLimits()
+    if (stopping) await stopping
+    if (request.signal.aborted) {
+      if (pending===request) {pending=null;render()}
+      return
+    }
+    $('draft').value = ''
+  }
+  render()
+  try {
+    const result = await api('chat',{...context(),opening},request.signal)
+    if (request.signal.aborted) throw new Error('Cancelled')
+    journal.invalidate(true)
+    thread.entries.push({role:'assistant',text:result.text,language})
+    if (result.usage) thread.receipts.push({title:'文字 · 模型用量',usage:result.usage})
+  } catch (err) {
+    if (!opening) {
+      thread.entries.pop()
+      thread.start = Math.min(thread.start, thread.entries.length)
+      $('draft').value = text
+    }
+    if (pending!==request) return
+    lastError = request.signal.aborted ? '已停止等待。' : reason(err)
+    notice(lastError)
+  } finally {
+    if (pending!==request) return
+    pending = openingRequest = null
+    render()
+    if (writing && !$('sheet').open) $('draft').focus()
+  }
+}
+
+const actions = {
+  ...identityMenu({ui:{sheet,button,esc,close},api,person,stop(){
+    planning.cancel()
+    studio.reset()
+    pending?.abort()
+    if (voice) voice.next='leaving'
+    voice?.session.dispose()
+    stopPreview()
+    practice.invalidate()
+    journal.invalidate()
+  }}),
+  ...journal.actions,
+  ...practice.actions,
+  ...planning.actions,...studio.actions,
+  borrowMethod() {
+    if (currentPanel==='journey' && $('sheet').open) journal.borrowMethod(planning.current())
+  },
+  async check() {
+    const target=$('local')
+    const trigger=document.querySelector('[data-act=check]')
+    trigger.disabled=true
+    target.textContent='正在检查模型访问…'
+    try {
+      const {live,teacher}=await api('check')
+      target.textContent='Live · '+live+'　教师 · '+teacher+'。这里只检查模型信息，实际通话需另行接通。'
+    } catch (err) {target.textContent=reason(err)} finally {trigger.disabled=false}
+  },
+  free:goFree,guest:()=>beginClass(true),
+  stopComparison:()=>stopComparison(),
+  retryOpening:()=>send(true),meetVoice:()=>enterClass(true),meetText:()=>enterClass(false),
+  close, settings, talk, start, write:toggleWriting, goal:chooseGoal,
+  language:languages, notes:openNotes,
+  film() {
+    if (!writing && !thread.entries.length && !busyClass()) {mode='home';stopPreview();studio.reset()}
+    writing = false
+    switchView('film')
+  },
+  text() { if (!voice && !thread.context().length && !writing) openKeyboard(); else switchView('text') },
+  startText() {allowText=true;beginWriting(true)},
+  listen:sample, audio:sample, configure:() => changeKey('configure'), remove:() => changeKey('remove'),
+  back() { stopPreview(); render() },
+  translation() { translated = !translated; renderContent() },
+  captions() { captions = !captions; renderContent() },
+  resume() { voice?.session.resume() },
+  consent() { allowText = true; close(); send() },
+  handoff() {
+    close()
+    if (!voice) return beginWriting()
+    voice.next = 'write'
+    voice.session.end()
+  },
+  setGoal() {
+    practice.invalidate()
+    journal.invalidate()
+    goal = $('goal').value.trim()
+    close()
+    stopPreview()
+    render()
+  },
+  setLanguage(lang) {
+    if (person && busyClass()) {close();return notice('结束当前交流后就能切换语言。')}
+    folio.close()
+    const value = lang || $('other').value.trim()
+    if (!value) return $('other').focus()
+    practice.invalidate()
+    journal.invalidate()
+    stopPreview()
+    if (value!==prefs.language) {
+      comparison=false
+      delete $('studio').dataset.plan
+      if (person && !busyClass()) mode=thread.entries.length?'free':'home'
+      planning.cancel()
+      studio.reset()
+      goal=''
+      if (!busyClass()) thread.separate()
+    }
+    prefs.language = value
+    planning.sync()
+    save('preferences',prefs)
+    close()
+    render()
+  },
+  async refresh() {
+    await refresh()
+    if (currentPanel === 'settings' && $('sheet').open) settings()
+  },
+  save() {
+    notice(addNote(thread.entries.at(-1)?.text) ? '已摘入手记' : '未能保存，请检查浏览器存储。')
+  },
+  saveMemo() {
+    const value = $('memo').value.trim()
+    if (!value) return $('memo').focus()
+    if (addNote(value)) openNotes()
+    else noteError()
+  },
+  erase(index) {
+    const next = notes.filter((_,i) => i !== Number(index))
+    if (save('notes',next)) { notes = next; openNotes() }
+    else noteError()
+  },
+  finish() {
+    if (pending) return
+    stopPreview()
+    renderContent()
+    if (!voice) { planning.afterLesson(); return recap() }
+    voice.next = 'review'
+    voice.session.end()
+  },
+  reset() {
+    if (voice || pending) return
+    close()
+    thread = new Thread()
+    if (person || mode==='learn') {mode='home';planning.sync()}
+    comparison=false
+    studio.reset()
+    practice.invalidate()
+    journal.reset()
+    goal = lastError = $('draft').value = ''
+    writing = allowText = false
+    captions = true
+    switchView('film')
+  }
+}
+
+document.addEventListener('click',event => {
+  const control = event.target.closest('button[data-act]')
+  if (!control || control.disabled) return
+  $('toast').classList.remove('show')
+  actions[control.dataset.act]?.(control.dataset.value)
+})
+$('sheet').addEventListener('change',event => {
+  if (event.target.id==='privateLesson' && $('comparison')) {
+    $('comparison').disabled=event.target.checked
+    if (event.target.checked) $('comparison').checked=false
+  }
+  if (event.target.id==='privateLesson' && $('reviewClass')) {
+    $('reviewClass').disabled=event.target.checked
+    $('reviewClass').closest('label').hidden=event.target.checked
+  }
+  if (event.target.id==='artwork') {
+    folio.close()
+    stopPreview()
+    prefs.scene=event.target.value
+    prefs.portrait=prefs.scene==='harbour'
+    save('preferences',prefs)
+    render()
+  }
+  if (event.target.id==='still') {
+    prefs.still=event.target.checked
+    save('preferences',prefs)
+    renderBackdrop()
+    sound()
+  }
+  if (event.target.id === 'pace') {
+    prefs.eagerness = event.target.value
+    save('preferences',prefs)
+  }
+})
+$('composer').addEventListener('submit',e => { e.preventDefault(); send() })
+$('draft').addEventListener('input',()=>{
+  if (openingRequest && $('draft').value.trim()) {
+    openingRequest.abort()
+    openingRequest=pending=null
+    render()
+  }
+})
+$('draft').addEventListener('keydown',event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    if (!pending && !event.repeat) send()
+  }
+})
+window.addEventListener('pagehide',() => {
+  folio.close()
+  if (voice && voice.next!=='review') voice.next='leaving'
+  voice?.session.dispose()
+  planning.detach()
+  studio.reset()
+  practice.invalidate()
+  journal.invalidate()
+  pending?.abort()
+  stopPreview()
+})
+render()
+const opened=Promise.all([refresh(),journal.reload()])

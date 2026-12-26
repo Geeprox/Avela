@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101716">
+<title>Avela · 私人语言课堂</title>
+<link rel="stylesheet" href="classroom.css">
+<link rel="stylesheet" href="memory.css">
+<link rel="stylesheet" href="transfer.css">
+<link rel="stylesheet" href="learners.css">
+<link rel="stylesheet" href="journey.css">
+<link rel="stylesheet" href="today.css">
+<link rel="stylesheet" href="carriage.css">
+</head>
+<body>
+<main id="studio" class="arrival">
+ <div id="stage" aria-hidden="true">
+  <div id="coast" class="shot"><canvas width="1672" height="941"></canvas></div>
+  <canvas id="tide"></canvas>
+  <div id="harbour" class="shot"></div><div id="train" class="shot"></div><div id="bookshop" class="shot"></div><div id="airport" class="shot"></div><div class="shade"></div>
+ </div>
+ <div id="worktop" hidden>
+   <div id="folio">
+    <section class="paper"><h3></h3><p dir="auto"></p><small></small></section>
+    <section class="paper"><h3></h3><p dir="auto"></p><small></small></section>
+    <div class="leaf" aria-hidden="true"></div>
+   </div>
+ </div>
+ <header>
+  <div class="brand"><svg viewBox="0 0 40 40" width="39" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M4 30C12 30 12 8 20 8S28 30 36 30"/><path d="M3 24C10 24 12 12 16 10M37 24C30 24 28 12 24 10M9 33C16 32 16 17 20 17S24 32 31 33M17 32L20 26L23 32"/></g></svg>Avela</div>
+  <nav aria-label="课堂">
+    <button data-act="film" id="film" aria-label="今日课堂" data-icon="frame"><span>今日课堂</span></button>
+    <button data-act="text" id="text" aria-label="对话" data-icon="lines"><span>对话</span></button>
+    <button data-act="plan" aria-label="我的学习" title="我的学习" data-icon="book"><span>我的学习</span></button>
+  </nav>
+  <div class="tools"><button data-act="language" data-icon="globe" aria-label="切换语言"><span id="language">英语</span></button><button data-act="settings" aria-label="设置" title="设置" data-icon="tune"></button><button id="identity" data-act="learners" title="切换学习者"></button></div>
+ </header>
+ <div id="statusbar">
+   <button id="resume" data-act="resume" data-icon="play" hidden>恢复声音</button>
+   <span id="status" role="status"></span>
+ </div>
+ <div id="content">
+   <section id="bookControls" hidden aria-label="随堂本">
+    <h2 tabindex="-1">随堂本</h2>
+    <div class="paging">
+      <button id="earlier" aria-label="上一页" data-icon="more"></button>
+      <span role="status"></span>
+      <button id="later" aria-label="下一页" data-icon="more"></button>
+    </div>
+    <button id="putAway" data-icon="close">合上本子</button>
+   </section>
+   <div id="history" aria-label="本次对话"></div>
+   <article id="moment">
+    <div class="speaker"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span id="speaker">Elena</span><span class="role" id="role">AI 私人教师</span></div>
+    <h1 id="line" dir="auto"></h1>
+    <p id="translation" class="cn"></p>
+    <div class="utility" id="utility"></div>
+   </article>
+ </div>
+ <button id="openBook" aria-label="翻开随堂本" title="翻开随堂本" aria-controls="worktop bookControls" data-icon="book" hidden></button>
+ <footer>
+   <button id="place" data-act="scene"></button>
+   <div class="actions">
+    <button class="orb" id="write" data-act="write" aria-label="打字" title="打字" data-icon="keyboard"></button>
+    <button class="talk" id="talk" data-act="talk" aria-label="开始对话" data-icon="mic"></button>
+    <button class="orb" id="assist" data-act="goal" aria-label="今天想练什么" title="今天想练什么" data-icon="spark"></button>
+    <span id="talkLabel">开始对话</span>
+   </div>
+   <form id="composer" hidden>
+    <button type="button" data-act="write" aria-label="收起键盘" data-icon="close"></button>
+    <textarea id="draft" rows="1" placeholder="写给 Elena，中文也可以…" aria-label="写给 Elena" maxlength="6000"></textarea>
+    <button id="send" aria-label="发送" data-icon="send"></button>
+   </form>
+   <button id="finish" data-act="finish"></button>
+ </footer>
+ <button class="badge" id="connection" data-act="settings" hidden></button>
+</main>
+<dialog id="sheet" aria-labelledby="title">
+ <div class="sheetBody">
+  <div class="sheetHeader"><h2 id="title"></h2><button data-icon="close" class="circle" data-act="close" aria-label="关闭"></button></div>
+  <div id="inside"></div>
+ </div>
+</dialog>
+<div id="toast" role="status"></div>
+<audio id="audio" autoplay playsinline></audio>
+<audio id="sample" preload="none"></audio>
+<script type="module" src="classroom.js"></script>
+</body>
+</html>

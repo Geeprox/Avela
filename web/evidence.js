@@ -1,0 +1,126 @@
+// Eligibility only narrows what can be stored. Teaching still sees every selected turn.
+const languages = {
+  en:['英语','英文','english'], ja:['日语','日文','日本語','japanese'],
+  fr:['法语','法文','french','français'], es:['西班牙语','西语','spanish','español'],
+  zh:['中文','汉语','普通话','chinese','mandarin'], ko:['韩语','韩文','한국어','korean'],
+  de:['德语','德文','german','deutsch'], it:['意大利语','意语','italian','italiano'],
+  pt:['葡萄牙语','葡语','portuguese'], ru:['俄语','russian'], ar:['阿拉伯语','arabic']
+}
+const aliases = new Map(Object.entries(languages).flatMap(([code,names])=>names.map(n=>[n,code])))
+const latin=/\p{Script=Latin}/u
+// Han characters alone also occur in a Chinese explanation during a Japanese lesson.
+const scripts={en:latin,fr:latin,es:latin,de:latin,it:latin,pt:latin,
+  ja:/[\p{Script=Hiragana}\p{Script=Katakana}]/u,zh:/\p{Script=Han}/u,
+  ko:/\p{Script=Hangul}/u,ru:/\p{Script=Cyrillic}/u,ar:/\p{Script=Arabic}/u}
+const names=[...aliases.keys()].join('|')
+const change=new RegExp(
+  '(?:切换|换|改)(?:回|成|到|用|为)?\\s*(?:练习?|学|说)?\\s*('+names+')|'+
+  "\\b(?:switch(?: back)? to|change to|(?:let[’']s|can we) (?:speak|practice))\\s+("+names+")\\b",'i')
+
+export function switchLanguage(text) {
+  const phrase=text.normalize('NFKC').toLowerCase()
+  const match=change.exec(phrase)
+  if (!match || /(?:不想|不要|不用|别|不|don['’]t|do not)\s*$/.test(phrase.slice(0,match.index))) return
+  return aliases.get(match[1] || match[2])
+}
+
+const claim=new RegExp(
+  '(?:我的?|本人)\\s*(?:'+names+')\\s*(?:水平|基础|程度|是|能|会)|'+
+  '(?:我|本人)(?:已经|可以|大概|基本上?)?(?:会|能|擅长|懂)(?:用|说|讲)?\\s*(?:'+names+')|'+
+  '\\bmy (?:'+names+') (?:is|level|skills)|'+
+  "\\bi (?:can(?:not|[’']t)?|speak|know|am able to|am fluent in)\\b[^.?!\\n]{0,100}\\b(?:"+names+")\\b",'i')
+const normalize=text=>text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
+const words=new Intl.Segmenter('und',{granularity:'word'})
+const minInferredSentenceWords=3
+const sentenceBreak=/([。!?؟:\r\n]+|(?<!\.)\.(?!\.)|(?<=\p{Script=Han}),(?=\s*\p{Script=Latin})|(?<=\p{Script=Latin}),(?=\s*\p{Script=Han}))/u
+
+export function exampleUtterances(text) {
+  const line=text.normalize('NFKC')
+  const samples=[line]
+  for (const [,quoted] of line.matchAll(/[“「『"«]([^”」』"»]+)[”」』"»]/gu)) samples.push(quoted)
+  const withoutApostrophes=line.replace(/(?<=\p{L})['’](?=\p{L})/gu,'')
+  for (const [,quoted] of withoutApostrophes.matchAll(/['‘]([^’']+)[’']/gu)) samples.push(quoted)
+  const clauses=line.split(sentenceBreak)
+  for (let i=0;i<clauses.length;i+=2) {
+    const sentence=clauses[i]
+    if (!sentence || sentence===line || /\.{2,}\s*$/u.test(sentence)) continue
+    if (clauses[i-1]?.includes(':')) {
+      samples.push(sentence)
+      continue
+    }
+    let count=0
+    for (const word of words.segment(sentence)) {
+      if (word.isWordLike && ++count===minInferredSentenceWords) {
+        samples.push(sentence)
+        break
+      }
+    }
+  }
+  return samples
+}
+
+export function* utterances(messages) {
+  for (let i=0;i<messages.length;) {
+    const {role,voice,language}=messages[i]
+    let end=i+1
+    while (voice && end<messages.length) {
+      const next=messages[end]
+      if (!next.voice || next.role!==role || next.gapBefore || next.language!==language) break
+      end++
+    }
+    const parts=messages.slice(i,end)
+    const texts=parts.map(p=>p.text)
+    if (parts.length>1) texts.push(texts.join(' '))
+    yield {role,parts,texts}
+    i=end
+  }
+}
+
+export function markRepeats(messages) {
+  const examples=new Set(),result=[]
+  for (const {role,parts,texts} of utterances(messages)) {
+    if (role==='assistant') {
+      for (const text of texts) for (const sample of exampleUtterances(text)) {
+        const key=normalize(sample)
+        if (key) examples.add(key)
+      }
+    }
+    const together=parts.length>1 && role==='user' && examples.has(normalize(texts.at(-1)))
+    for (const part of parts) {
+      const matched=together || role==='user' && examples.has(normalize(part.text))
+      result.push(matched ? {...part,possibleRepeat:true} : part)
+    }
+  }
+  return result
+}
+
+export function revisitBasis(plan) {
+  const id=plan?.revisit?.sourceId
+  if (typeof id!=='string' || !id.trim()) return
+  const matches=plan.profile?.filter(item=>item.provenance?.id===id)
+  if (matches?.length===1 && ['self','observed'].includes(matches[0].basis)) return matches[0]
+}
+
+export function evidenceMessages({language='英语',messages}) {
+  const label=language.trim().toLowerCase()
+  const target=aliases.get(label) ?? label
+  const script=Object.hasOwn(scripts,target) ? scripts[target] : /\p{L}/u
+  let current=target, lastSpeech=''
+  return markRepeats(messages).map(message=>{
+    const {text}=message
+    if (message.gapBefore || !message.voice) lastSpeech=''
+    if (message.role!=='user') return message
+    // A transcription boundary or an interjection can split one spoken request.
+    const changeTo=switchLanguage(text) || (lastSpeech && switchLanguage(lastSpeech+' '+text))
+    lastSpeech=message.voice && !changeTo ? text : ''
+    if (changeTo) current=changeTo
+    const allowed=[]
+    if (!message.contextOnly && current===target && !changeTo) {
+      const matches=script.test(text)
+      // Chinese can be used to explain a goal or correct the teacher in any class.
+      if (matches || (/\p{Script=Han}/u.test(text) && !scripts.ja.test(text))) allowed.push('self')
+      if (matches && !claim.test(text)) allowed.push('observed')
+    }
+    return {...message,allowed}
+  })
+}

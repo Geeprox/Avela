@@ -1,0 +1,85 @@
+#studio.arrival footer { display:none }
+#studio.arrival #content { align-self:center; padding-bottom:8vh }
+#studio.arrival #line { font:500 clamp(43px,min(4.35vw,8.2vh),86px)/1.28 "Songti SC",STSong,"Noto Serif CJK SC",var(--serif); letter-spacing:.025em; text-wrap:balance; overflow-wrap:anywhere }
+#studio.arrival #line.long-title { font-size:clamp(32px,3.2vw,62px) }
+.arrival #translation { white-space:pre-line; line-height:1.95; max-width:28em; text-wrap:pretty; overflow-wrap:anywhere }
+.arrival #utility { gap:clamp(21px,2.6vw,40px); margin-top:clamp(23px,4.5vh,52px) }
+.arrival #utility .join { min-height:54px; padding:0 25px; border-radius:40px; background:linear-gradient(145deg,#fffcf3,#ffe5b9); color:#272119; box-shadow:inset 0 1px 0 white,0 8px 33px #160d0547; font-size:16px; font-weight:520; gap:11px }
+.arrival #utility .join:hover { transform:translateY(-2px); background:#fff5dd }
+.arrival #utility .join svg { color:inherit; width:20px; height:20px }
+.arrival #utility .casual { min-height:44px }
+#sheet[data-panel=begin] { width:min(480px,calc(100% - 28px)) }
+#sheet[data-panel=begin] .kicker { font-size:13px; color:var(--gold); letter-spacing:.1em; border-top:1px solid var(--edge); padding-top:21px }
+#sheet[data-panel=begin] summary { cursor:pointer; color:#d2d7cd; font-size:13px; margin-top:16px }
+#sheet[data-panel=begin] .mini { display:flex; gap:9px; align-items:center; font-size:14px }
+#sheet[data-panel=begin] input[type=checkbox] { width:17px; height:17px; accent-color:var(--gold); margin:0 }
+#sheet[data-panel=begin] #firstWords { width:100%; min-height:48px; margin:0 0 17px; font-size:16px; padding:13px 15px; border-radius:15px }
+#sheet[data-panel=begin] .mini { margin-top:16px; color:#e6e5dc }
+#sheet[data-panel=begin] small { display:block; color:#bcc3bc; margin-top:10px; line-height:1.65 }
+#sheet[data-panel=begin] details { margin-top:18px; border-top:1px solid var(--edge) }
+#sheet[data-panel=begin] summary { min-height:26px; font-size:14px }
+#sheet[data-panel=begin] .private-option { margin-bottom:4px }
+#classIssue:empty { display:none }
+#courseStatus .course-note { border-top:1px solid var(--edge); padding:16px 0; line-height:1.7 }
+#courseStatus h3 { margin:0; color:var(--gold); font-size:14px; font-weight:500 }
+#courseStatus p { font-size:18px; margin:4px 0 }
+#courseStatus small { color:#ced4ca }
+@media(min-width:1000px) {
+ #sheet[data-panel=begin] { margin-left:var(--side); margin-right:auto; background:linear-gradient(150deg,#26332ff7,#101a1bfa 68%) }
+ #sheet[data-panel=begin] .sheetBody { padding:24px 32px 28px }
+ #sheet[data-panel=begin]::backdrop { background:linear-gradient(90deg,#081010ef,transparent 66%); backdrop-filter:none }
+}
+@media(max-width:820px) {
+ #studio.arrival #content { align-self:end; max-height:calc(100% - 64px); padding-bottom:max(9vh,48px) }
+ #studio.arrival #line { font-size:clamp(30px,8.2vw,52px) }
+ #studio.arrival #line.long-title { font-size:clamp(25px,6.7vw,40px) }
+ .arrival #utility { margin-top:19px; gap:16px }
+ .arrival #utility .join { font-size:14px; min-height:48px; padding:0 17px; gap:7px }
+ .arrival #utility .casual { font-size:13px }
+}
+@media(max-height:470px) {
+ #studio.arrival #content { align-self:end; margin-top:0; max-height:100%; padding-bottom:18px }
+ #studio.arrival #line { font-size:26px }
+ #studio.arrival #utility { margin-top:8px }
+}
+
+#sheet details>summary { cursor:pointer; padding:15px 0; color:#e1ded3; font-size:14px }
+#sheet:is([data-panel=settings],[data-panel=scenes],[data-panel=recap]) details { border-top:1px solid var(--edge) }
+#sheet[data-panel=begin] .preferences-line { display:flex; align-items:center; justify-content:space-between; margin-top:17px; min-height:34px }
+#sheet[data-panel=begin] .preferences-line .quiet { font-size:13px; color:var(--gold); min-height:34px }
+#sheet[data-panel=connect] .private-option small,#sheet #local:empty { display:none }
+#sheet[data-panel=recap] [data-act=reset] { margin:14px 0 20px }
+#sheet[data-panel=recap] .course-note { border:0 }
+#sheet[data-panel=recap] .course-note h3 { font-size:15px }
+#sheet[data-panel=recap] .course-note p { font-size:17px; line-height:1.7 }
+#sheet[data-panel=scenes] { width:min(510px,calc(100% - 28px)) }
+#sheet[data-panel=scenes] .option { gap:17px }
+#sheet[data-panel=scenes] .option small { margin-top:5px }
+#sheet[data-panel=scenes] .option:hover { color:var(--gold) }
+#sheet[data-panel=scenes] .option img { width:105px; height:76px }
+#studio.arrival nav { border-color:transparent; background:transparent; backdrop-filter:none }
+#studio.arrival nav button { background:#111b1c66; border:1px solid var(--edge); padding:0 16px; min-height:40px; backdrop-filter:blur(12px) }
+@media(min-width:1000px){
+ #sheet[data-panel=scenes],#sheet[data-panel=recap] { margin-left:var(--side); margin-right:auto }
+ #sheet[data-panel=scenes]::backdrop,#sheet[data-panel=recap]::backdrop { background:linear-gradient(90deg,#081010ed,transparent 66%); backdrop-filter:none }
+}
+@media(max-width:410px) {
+ #sheet[data-panel=scenes] .option img { width:74px; height:66px }
+ #sheet[data-panel=scenes] .option { gap:12px }
+}
+
+body:has(#sheet[open]:is([data-panel=recap],[data-panel=scenes],[data-panel=begin],[data-panel=journey])) #studio:not(:has(.hangup)) :is(#content,footer,#statusbar) { visibility:hidden }
+#sheet #extras>summary { text-align:center }
+#sheet #extras { border:0 }
+#sheet[data-panel=recap] #extras>summary { color:#c2c9c4; font-size:13px }
+#sheet[data-panel=recap] #courseStatus .course-note { border:0; padding-top:5px }
+#sheet[data-panel=recap] #courseStatus .course-note p { margin:10px 0 12px }
+#sheet[data-panel=recap] #courseStatus .course-note small { display:block; font-size:14px; color:#d5ded6 }
+#sheet[data-panel=recap] #courseStatus .j-switch { color:var(--gold); font-size:14px }
+#sheet[data-panel=recap] #extras:not([open]) { margin-top:-10px }
+
+#finish { margin-left:auto }
+#place:disabled { visibility:hidden }
+#studio:has(.hangup) #assist { visibility:hidden }
+#studio .speaker .role { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#sheet[data-panel=scenes] [data-act=free] { justify-content:flex-start; color:#d5d9d4; min-height:44px; padding-bottom:0 }
