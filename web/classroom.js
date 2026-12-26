@@ -165,6 +165,9 @@ function goFree() {
   switchView('film')
 }
 function busyClass() {return !!(pending || voice)}
+function listeningOption(checked=false) {
+  return '<label class="mini"><input id="listenFirst" type="checkbox" '+(checked?'checked':'')+'>接通时先隐藏字幕</label>'
+}
 async function beginClass(guest=false) {
   if (busyClass()) return
   if (!person && !guest) return actions.learners()
@@ -187,7 +190,7 @@ async function beginClass(guest=false) {
     button('meetVoice','接通语音','primary','mic')+button('meetText','用文字开始','outline','keyboard')+
     '<p id="classIssue" role="alert" class="alert"></p>'+
     (record?'<label class="mini"><input type="checkbox" id="reviewClass" '+(adapt?'checked':'')+'>记住学习进展，自动调整课程</label>':'')+
-    '<details><summary>本次偏好</summary>'+journal.option()+
+    '<details><summary>本次偏好</summary>'+listeningOption()+journal.option()+
     compare+'</details>','begin')
   $('firstWords').dataset.version=String(record?.version)
 }
@@ -218,6 +221,7 @@ async function enterClass(voiceMode) {
     studio.reset()
     goal=lastError=''
     thread=new Thread()
+    captions=!$('listenFirst').checked
     if (firstReview) firstReviews.add(thread)
     allowText=true
     const message=first.value.trim()
@@ -345,9 +349,10 @@ function renderContent(forceBottom=true) {
   const holder = $('content')
   const follow = forceBottom || holder.scrollHeight - holder.scrollTop - holder.clientHeight < 54
   const transcriptMode = view === 'text'
-  const hide = voice && !transcriptMode && !captions
+  const withoutSpeech=!captions && (!!voice || items.some(item=>item.voice))
   const invitation = (!latest || thread.startingRolePlay && !transcriptMode) && !voice && !preview
-  const past = transcriptMode ? transcript(items.slice(0,-1)) : ''
+  const hide=!invitation && !preview && withoutSpeech && (!!voice || latest?.voice)
+  const past = transcriptMode ? transcript(items.slice(0,-1).filter(item=>captions || !item.voice)) : ''
   if (past !== renderedPast) {
     $('history').innerHTML = past
     renderedPast = past
@@ -386,7 +391,8 @@ function renderContent(forceBottom=true) {
     tools += practice.link(true) + button('journal',journal.label(),'','book')
   } else {
     line.textContent = latest?.text || ''
-    if (voice && !transcriptMode) tools += button('captions',captions?'隐藏字幕':'显示字幕','','captions')
+    if (voice || withoutSpeech) tools += button('captions',captions?'隐藏字幕':'显示字幕','','captions')
+    if (!voice && !pending && thread.offersListening) tools+=button('listenFirst','先听听','active','headset')
     if (latest && !hide) tools += button('save','摘入手记','','bookmark')
     if (!voice && latest && !writing) tools += button('write','用文字回复','','keyboard')
     if (writing && latest && !pending) tools += button('finish','回顾','','flag')
@@ -396,7 +402,7 @@ function renderContent(forceBottom=true) {
     $('utility').innerHTML = tools
     $('utility').dataset.source = tools
   }
-  folio.update(!preview && !hide && (!!latest || mode==='home' && !pending && !voice))
+  folio.update(!preview && !withoutSpeech && (!!latest || mode==='home' && !pending && !voice))
   observePrompt()
   if (follow) holder.scrollTop = holder.scrollHeight
 }
@@ -435,6 +441,7 @@ for (const event of ['ended','pause','play']) $('sample').addEventListener(event
 function leaveComparison(keepLast=false) {
   comparison=false
   studyId=undefined
+  thread.offersListening=false
   practice.invalidate()
   journal.invalidate()
   if (voice) {
@@ -661,12 +668,14 @@ function handleVoice(call,event) {
   if (event.type === 'end') {
     clearInterval(tick)
     voice = null
+    if (!call.began && !call.next) call.restore?.()
     if (call.began || event.confirmed) thread.receipts.push({
       title:event.confirmed ? '语音 · 服务端已结束' : '语音 · 未收到结束回执', usage:event.usage
     })
     lastError = event.message || ''
     if (call.next === 'write') beginWriting()
     else render()
+    if (!call.began && !call.next && writing && !$('sheet').open) $('draft').focus({preventScroll:true})
     if (call.began && !lastError && call.next==='review' && event.confirmed) planning.afterLesson()
     if (call.next === 'review') recap()
     else if (lastError) notice(lastError)
@@ -675,6 +684,8 @@ function handleVoice(call,event) {
   if (event.type === 'state') {
     call.phase = event.value
     if (event.value === 'active') {
+      thread.offersListening=false
+      call.restore=null
       call.began = performance.now()
       tick = setInterval(activity,1000)
     }
@@ -692,15 +703,26 @@ function handleVoice(call,event) {
 }
 function start() {
   if (voice || pending || !ready()) return
+  const listenFirst=$('sheet').open && !!$('listenFirst')?.checked
+  const previous={thread,view,writing,captions}
   close()
   stopPreview()
+  folio.close()
   writing = false
+  captions=!listenFirst
+  if (listenFirst) view='film'
   lastError = ''
   const params = context()
   practice.invalidate()
   journal.invalidate()
   thread.beginAudio(params.language)
   const call = {phase:'requesting', muted:false,withHistory:params.memoryRevision!==null,teaching:params.intent==='learn'}
+  call.restore=()=>{
+    if (thread!==previous.thread) return
+    view=previous.view
+    writing=previous.writing
+    captions=previous.captions
+  }
   const version=planning.current()?.version
   function allowed() {
     const now=context()
@@ -716,7 +738,7 @@ function start() {
       if (output>0 && call.teaching && call.withHistory) thread.present({audio:'signal'})
       sound()
     },
-    exchange:(sdp,signal) => api('live',{...params,sdp},signal),
+    exchange:(sdp,signal) => api('live',{...params,sdp,...listenFirst && {listenFirst}},signal),
     async lookup(query,signal) {
       if (!allowed()) return
       const {language,intent,memoryRevision}=params
@@ -742,7 +764,8 @@ function talk() {
   renderContent()
   if (!ready()) return settings()
   const summary = [prefs.language,goal].filter(Boolean).join(' · ')
-  sheet(studio.current()?.title || '语音对话','<p class="note">'+esc(studio.current()?.situation || summary)+'</p>'+journal.option()+
+  sheet(studio.current()?.title || '语音对话','<p class="note">'+esc(studio.current()?.situation || summary)+'</p>'+
+    listeningOption(thread.offersListening || !captions)+journal.option()+
     button('start','接通语音','primary','mic'),'connect')
 }
 function beginWriting(opening=false) {
@@ -796,10 +819,11 @@ async function send(opening=false) {
   }
   render()
   try {
-    const result = await api('chat',{...context(),opening},request.signal)
+    const canInviteListening=!!(window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia)
+    const result = await api('chat',{...context(),opening,canInviteListening},request.signal)
     if (request.signal.aborted) throw new Error('Cancelled')
     journal.invalidate(true)
-    thread.write('assistant',result.text,language)
+    thread.write('assistant',result.text,language,result.offer)
     if (result.usage) thread.receipts.push({title:'文字 · 模型用量',usage:result.usage})
   } catch (err) {
     if (!opening) {
@@ -857,10 +881,15 @@ const actions = {
   },
   text() { if (!voice && !thread.context().length && !writing) openKeyboard(); else switchView('text') },
   startText() {allowText=true;beginWriting(true)},
+  listenFirst() {if (thread.offersListening && !busyClass()) talk()},
   listen:sample, audio:sample, configure:() => changeKey('configure'), remove:() => changeKey('remove'),
   back() { stopPreview(); render() },
   translation() { translated = !translated; renderContent() },
-  captions() { captions = !captions; renderContent() },
+  captions() {
+    captions = !captions
+    renderContent()
+    $('utility').querySelector('[data-act=captions]')?.focus({preventScroll:true})
+  },
   resume() { voice?.session.resume() },
   consent() { allowText = true; close(); send() },
   handoff() {

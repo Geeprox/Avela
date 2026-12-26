@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {createProvider} from '../server/provider.mjs'
 import {adjustPractice,planReply} from './a15-service.mjs'
 import {listeningCue} from './a17-paired.mjs'
+import {listeningOffer,offerReply} from './a18-paired.mjs'
 import {answerTo,inClassNote,other as newQuestion,sameLesson} from './a14-lesson.mjs'
 import {moment,note,reactions,responseToHint,suggestion} from './a13-cases.mjs'
 
@@ -18,6 +19,8 @@ export function simulation() {
     const payload=JSON.parse(req.body)
     calls.push(payload.session??payload)
     if (payload.transport) return Response.json({transport:{sdp:'answer'}})
+    const offer=offerReply(payload)
+    if (offer) return offer
     const answer=answerTo(payload.input.at(-1).content)
     if (answer) return reply(answer)
     let text=payload.input.at(-1).content==='Oh, nice.'?suggestion:'I went with a friend who loves to sing.'
@@ -86,6 +89,7 @@ export async function exercise({post,invoke,who,other,restore}) {
   const [pair]=saved.connections
   assert.deepEqual([pair.before.support,pair.after.support,pair.material,pair.outcome],['prompted','independent','changed','met'])
   const evidenceId=pair.before.provenance.id
+  await listeningOffer({service,route,reopen,calls,other,prior:pair.before.finding})
   const opening={opening:true}
   for (const [path,extra] of [['chat',opening],['live',{sdp:'offer'}]]) {
     await service(path,extra)

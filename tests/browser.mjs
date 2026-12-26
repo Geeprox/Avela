@@ -18,6 +18,7 @@ import {seascape} from './a15-stage.mjs'
 import {sceneContinuity} from './a16-context.mjs'
 import {arrivalClassroom} from './a16-arrival.mjs'
 import {listeningClassroom} from './a17-listening.mjs'
+import {speechTransition} from './a18-transition.mjs'
 
 const home = os.homedir(), root = fs.realpathSync(fileURLToPath(new URL('..',import.meta.url)))
 const hash = createHash('sha256').update(root).digest('hex').slice(0,12)
@@ -31,7 +32,8 @@ fs.mkdirSync(parent,{recursive:true})
 const dir = fs.mkdtempSync(path.join(parent,'classroom-'))
 const lock = path.join(dir,'active.lock')
 const listeningOnly=process.argv.includes('--listening-only')
-const arrivalOnly=listeningOnly || process.argv.includes('--arrival-only')
+const transitionOnly=process.argv.includes('--transition-only')
+const arrivalOnly=transitionOnly || listeningOnly || process.argv.includes('--arrival-only')
 const data = {root,tool:'Playwright Chromium '+platform,purpose:'Classroom arrival, continuity, consent, correction and WebRTC',
   reproduce:'node tests/browser.mjs '+process.argv.slice(2).join(' '),created:new Date().toISOString(),status:'running',
   retain:'manifest only; release screenshots in docs',artifacts:'ephemeral Chromium profile, synthetic teacher-fixture.sqlite removed after server close'}
@@ -219,6 +221,9 @@ try {
     const act = (a,scope='')=>page.locator(scope+' [data-act="'+a+'"]:visible').first().click()
     const close = ()=>page.keyboard.press('Escape')
     async function meet() {
+      if (!listeningOnly) data.transition=await speechTransition({page,peer,provider,requests,
+        preview:process.argv.includes('--a18-preview') && path.join(root,'docs','a18-invitation.jpg')})
+      if (transitionOnly) return
       data.listening=await listeningClassroom({page,peer,provider,requests,silent})
       if (listeningOnly) return
       await sceneContinuity({page,provider,requests})
@@ -396,7 +401,7 @@ try {
   }
   assert.deepEqual(errors,[])
   data.status = 'passed'
-  data.checks = listeningOnly ? 'listening conditions through next lesson' : arrivalOnly ? 'listening, context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, voice-text handoff, notes, receipt, restart'
+  data.checks = transitionOnly ? 'writing to listening, permission, recovery and disclosure' : listeningOnly ? 'listening conditions through next lesson' : arrivalOnly ? 'voice invitation, listening, context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, writing to listening and back, notes, receipt, restart'
 } catch (err) {
   data.status = 'failed'
   if (!browser) console.error(err.stack?.split('\n').filter(s=>s.includes('[err]')).slice(-6).map(s=>s.slice(0,280)))

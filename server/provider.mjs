@@ -8,11 +8,17 @@ import { markRepeats, switchLanguage, voiceCue } from '../web/evidence.js'
 // Old clients may still send an artwork key. A picture never selects a lesson.
 const legacyArt = new Set(['harbour','train','bookshop','airport'])
 const legacyTeaching = new Set(['meet','lesson','practice'])
+const maxMessageChars = 12000
 
 const recallTool={
   type:'function',name:'recall_learning',strict:true,
   description:'查找本人许可的相关学习线索，例如曾经得到的帮助、本人更正和未解的问题。结果仅供参考，可能为空或过时。只读，不改变课堂或档案。',
   parameters:{type:'object',properties:{query:{type:'string',description:'简短的主题或能力关键词，不写姓名和隐私，最多 200 字。'}},required:['query'],additionalProperties:false}
+}
+const listeningTool={
+  type:'function',name:'offer_listening',strict:true,
+  description:'当你想邀请对方先听再看时，可用这次调用直接回复，不另发文字。对方自己决定是否接通语音，也可以继续打字。尊重拒绝。',
+  parameters:{type:'object',properties:{text:{type:'string',description:'给对方看的简短邀请，别提前写出要听的原句或答案。'}},required:['text'],additionalProperties:false}
 }
 const livePace='认真听完对方的意思。对方在找词、改口、拖长音或还没说完时留白，避免用嗯、对、很好等声音把一句话切碎。若抢话，先把机会还给对方。对方想自己想一想就等，沉默原因不明时可以轻轻搭个台阶，不替他决定。能带动交流时主动抛出值得回应的内容，不用反复让对方选择练什么。'
 
@@ -71,6 +77,7 @@ function context(body, memories, live=false) {
   if (!Array.isArray(messages) || messages.length > 128)
     throw error(400, '请发送最近 128 条以内的对话。')
   const settings = { language: language.trim(), goal: goal.trim(), intent, comparison:body.intent==='learn' && body.comparison===true }
+  if (live && body.listenFirst===true) settings.listenFirst=true
   if (scene==='custom') {
     if (typeof body.situation!=='string' || !body.situation.trim() || body.situation.length>900)
       throw error(400,'请简短描述想练习的场景。')
@@ -80,7 +87,7 @@ function context(body, memories, live=false) {
   const history = messages.map((message, index) => {
     if (!['user', 'assistant'].includes(message?.role) || typeof message.text !== 'string' || !message.text.trim())
       throw error(400, '对话中有无法读取的发言。')
-    if (message.text.length > 12000) throw error(400, '单条发言过长，请拆成几段。')
+    if (message.text.length > maxMessageChars) throw error(400, '单条发言过长，请拆成几段。')
     if (message.voice !== undefined && typeof message.voice !== 'boolean') throw error(400, '发言来源有误。')
     let cue
     if (message.cue!==undefined && intent==='learn' && body.memoryRevision!==null && followsVoice(message,messages[index-1])) {
@@ -319,7 +326,19 @@ function liveInput(input) {
   }))
 }
 
-function extractReply(data, {structured = false} = {}) {
+function listeningOffer(output) {
+  const items=output.filter(item=>item?.type!=='reasoning' && !(item?.type==='message' && item.phase==='commentary'))
+  const [call]=items
+  if (items.length!==1 || call?.type!=='function_call' || call.name!==listeningTool.name ||
+      call.status!=='completed' || typeof call.arguments!=='string') return
+  let args
+  try {args=JSON.parse(call.arguments)} catch {return}
+  if (typeof args?.text!=='string' || Object.keys(args).length!==1) return
+  const text=args.text.trim()
+  if (text && text.length<=maxMessageChars && text.isWellFormed() && !text.includes('\0')) return {text,offer:'listenFirst'}
+}
+
+function extractReply(data, {structured = false, canInviteListening = false} = {}) {
   if (data?.status === 'incomplete') throw error(502, '老师的回答未完成，请缩短内容后再试。')
   if (!Array.isArray(data?.output) || (data.status && data.status !== 'completed'))
     throw error(502, '没有收到完整的回答，请稍后再试。')
@@ -332,13 +351,15 @@ function extractReply(data, {structured = false} = {}) {
     ? (typeof refusal.refusal === 'string' && refusal.refusal.trim()) || '老师无法回应这次请求，可以换个说法。'
     : parts.filter(part => part?.type === 'output_text' && typeof part.text === 'string')
       .map(part => part.text).join('\n').trim()
-  if (!text) throw error(502, '没有收到文字回答，请稍后再试。')
+  const reply = text ? {text} : canInviteListening && listeningOffer(data.output)
+  if (!reply) throw error(502, '没有收到文字回答，请稍后再试。')
   const usage = {}
   for (const name of ['input_tokens', 'output_tokens', 'total_tokens']) {
     const n = data.usage?.[name]
     if (Number.isSafeInteger(n) && n >= 0) usage[name] = n
   }
-  return Object.keys(usage).length ? { text, usage } : { text }
+  if (Object.keys(usage).length) reply.usage=usage
+  return reply
 }
 
 function upstreamError(status) {
@@ -385,7 +406,8 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
     const lesson=context(body, memories,true)
     const history=teachingInput(lesson,true,prior)
     const input=liveInput(history.input)
-    const policy=teachingPolicy(lesson)+history.origins
+    const policy=teachingPolicy(lesson)+history.origins+(lesson.listenFirst ?
+      '\n对方选择接通时先不看字幕，随时可以打开。可以顺着上文接着说，或换一段适合当下的新内容。这个选择不能说明听懂了。':'')
     const canRecall=lesson.intent==='learn' && prior && Number.isSafeInteger(body.memoryRevision)
     const consultation=canRecall?'如果以往的提示、未解问题或本人更正能改变接下来的帮助，可以委托后台教师按主题查阅学习记录。':''
     const { sdp, eagerness = 'low' } = body
@@ -420,11 +442,13 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
       if (lesson.messages.length && !newScene || lesson.intent!=='learn') throw error(400,'当前对话无法重新开场。')
     } else if (lesson.messages.at(-1)?.role!=='user') throw error(400,'请先写下想说的话。')
     const {input,origins}=teachingInput(lesson,false,prior)
+    const canInviteListening=body.intent==='learn' && body.canInviteListening===true
     const data = await post('responses', {
       model, store: false, input,
+      ...canInviteListening && {tools:[listeningTool],tool_choice:'auto',parallel_tool_calls:false},
       instructions: (lesson.intent==='free'?identity:teacher)+'\n'+teachingPolicy(lesson)+origins+'\n现在通过文字直接和学习者交流。只有本次随附的设置、获准使用的背景资料与文字，没有原声、相机或私人手记。除非被要求详细讲解，像口语一样只说一两句短话，开场也一样。纯文本，不用表情、列表或小标题。',
     }, key, signal, 120_000)
-    return extractReply(data)
+    return extractReply(data,{canInviteListening})
   }
 
   async function reflect(body, key, signal, memories = []) {

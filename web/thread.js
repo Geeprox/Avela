@@ -106,6 +106,7 @@ export class Thread {
 
   start = 0
   spokenLanguage = ''
+  offersListening = false
   #plays = 0
   rolePlay
   #limits = restrictions([])
@@ -159,6 +160,7 @@ export class Thread {
   }
 
   setRolePlay(active) {
+    this.offersListening=false
     this.rolePlay=active ? ++this.#plays : undefined
   }
 
@@ -166,7 +168,8 @@ export class Thread {
     return !!this.rolePlay && (this.entries.length===this.start || this.entries.at(-1)?.rolePlay!==this.rolePlay)
   }
 
-  write(role,text,language) {
+  write(role,text,language,offer) {
+    this.offersListening=role==='assistant' && offer==='listenFirst'
     this.entries.push({role,text,language,...this.rolePlay && {rolePlay:this.rolePlay}})
   }
 
@@ -182,6 +185,7 @@ export class Thread {
 
   fragment({role, delta, start_ms, end_ms}) {
     if (this.fragments===null) return
+    this.offersListening=false
     const previous = this.fragments.at(-1)?.end ?? 0
     const start = Number.isFinite(start_ms) ? start_ms : previous
     const end = Number.isFinite(end_ms) ? end_ms : start
