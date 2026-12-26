@@ -108,7 +108,7 @@ export function createChecks() {
     item.shownHint=true
     return {hint:item.task.hint}
   }
-  function save(user,record,body,store) {
+  async function save(user,record,body,store) {
     const {receipt,material,note=''}=body
     const {check}=lookup(user,record,body,receipt)
     if (!check) stale()
@@ -117,7 +117,7 @@ export function createChecks() {
     let {status}=check
     if (material==='interference') status='invalid'
     else if (material!=='new' && ['independent','notYet'].includes(status)) status='unobserved'
-    const saved=store({...check,status,material,note:note.trim()})
+    const saved=await store({...check,status,material,note:note.trim()})
     forget(pending,receipt)
     return saved
   }

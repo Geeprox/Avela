@@ -15,6 +15,8 @@ import {comparisonClassroom} from './a11-browser.mjs'
 import {ordinaryClassroom,upgradeSharedMethod,interruptedUpgrade} from './a12-browser.mjs'
 import {switchToVoice} from './a13-browser.mjs'
 import {seascape} from './a15-stage.mjs'
+import {sceneContinuity} from './a16-context.mjs'
+import {arrivalClassroom} from './a16-arrival.mjs'
 
 const home = os.homedir(), root = fs.realpathSync(fileURLToPath(new URL('..',import.meta.url)))
 const hash = createHash('sha256').update(root).digest('hex').slice(0,12)
@@ -22,7 +24,8 @@ const parent = path.join(home,'Library/Caches/CodexBuilds.noindex',path.basename
 fs.mkdirSync(parent,{recursive:true})
 const dir = fs.mkdtempSync(path.join(parent,'classroom-'))
 const lock = path.join(dir,'active.lock')
-const data = {root,tool:'Playwright Chromium macOS',purpose:'A15 classroom visuals, continuity, consent and correction, family, review after close, WebRTC, restart and visual verification',
+const arrivalOnly=process.argv.includes('--arrival-only')
+const data = {root,tool:'Playwright Chromium macOS',purpose:'Classroom arrival, continuity, consent, correction and WebRTC',
   reproduce:'node tests/browser.mjs '+process.argv.slice(2).join(' '),created:new Date().toISOString(),status:'running',
   retain:'manifest only; release screenshots in docs',artifacts:'ephemeral Chromium profile, synthetic teacher-fixture.sqlite removed after server close'}
 const record = () => fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(data,null,2))
@@ -148,12 +151,12 @@ try {
   data.profile = fs.readdirSync(dir).some(name=>name.includes('profile'))
   assert(data.profile,'isolated profile missing')
   const visualOnly=process.argv.includes('--stage-only')
-  if (!process.argv.includes('--transfer-only')) data.scene=await seascape(browser,classroom,root)
+  if (!arrivalOnly && !process.argv.includes('--transfer-only')) data.scene=await seascape(browser,classroom,root)
   if (process.argv.includes('--film')) {
     const {film}=await import('./a15-film.mjs')
     data.video=await film(browser,process.argv[process.argv.indexOf('--film')+1])
   }
-  if (!visualOnly && !process.argv.includes('--transfer-only')) {
+  if (!arrivalOnly && !visualOnly && !process.argv.includes('--transfer-only')) {
     interruptedUpgrade({dir,lock})
     upgradeSharedMethod({dir,lock})
     await ordinaryClassroom(browser,root)
@@ -199,6 +202,13 @@ try {
     })
     const act = (a,scope='')=>page.locator(scope+' [data-act="'+a+'"]:visible').first().click()
     const close = ()=>page.keyboard.press('Escape')
+    async function meet() {
+      await sceneContinuity({page,provider,requests})
+      data.context='Class and disclosure preferences retained across role play, voice and text. New class isolated.'
+      await arrivalClassroom({page,provider})
+      data.arrival='First class, no empty save, opt out, text goal then voice, two reviews after reset.'
+    }
+    if (arrivalOnly) return meet()
     const viewport = (width,height)=>page.setViewportSize({width,height})
     const snap = async name=>{
       await page.evaluate(()=>document.fonts.ready)
@@ -338,15 +348,17 @@ try {
     assert(!JSON.stringify(requests.at(-1).input).includes('pottery'))
     await family({page,peer,act,close,viewport,snap,requests})
     await switchToVoice({page,provider,requests})
+    await meet()
     data.handoff='48 turns through the classroom, simulated text teacher, same exchange in WebRTC request, input track released'
   }
-  if (!visualOnly) await restartFamily({dir,lock})
-  if (!visualOnly && !process.argv.includes('--transfer-only')) {
+  if (arrivalOnly) await voiceClassroom()
+  else if (!visualOnly) await restartFamily({dir,lock})
+  if (!arrivalOnly && !visualOnly && !process.argv.includes('--transfer-only')) {
     await voiceClassroom()
     await reviewAfterClose(browser,provider,vault)
     data.continuity='Closed the classroom before plan completion, logged in from another tab and read back the new plan. Live peer received an approved lookup.'
   }
-  if (!visualOnly) {
+  if (!arrivalOnly && !visualOnly) {
     await secondVisit({browser,dir,root,record,lock})
     data.return = 'Confirmed and corrected a suggestion, restarted service twice, tested privacy, deletion, cross-tab edits and an independent transfer, hint, interruption and delayed response.'
   }
@@ -366,7 +378,7 @@ try {
   }
   assert.deepEqual(errors,[])
   data.status = 'passed'
-  data.checks = visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, voice-text handoff, notes, receipt, restart'
+  data.checks = arrivalOnly ? 'context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, voice-text handoff, notes, receipt, restart'
 } catch (err) {
   data.status = 'failed'
   console.error(err.stack?.slice(0,820),errors.slice(0,3))

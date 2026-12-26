@@ -27,6 +27,7 @@ export function library(file) {
   }
   return {
     read, current,
+    lesson(language,input) {return lessonRecord(this,language,input)},
     commit:body => open(true).commit(body),
     plan:language => open(false)?.plan(language) ?? emptyPlan(language),
     history:(language,options) => open(false)?.history(language,options) ?? {version:0,items:[]},

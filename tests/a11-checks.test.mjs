@@ -22,7 +22,7 @@ test('T9 仅在本次确切允许时才把已同意的问题带到课堂',()=>{
   failure(()=>scopeLesson({...record,study:{...study,status:'paused'}},body))
 })
 
-test('T9 已看提示不能伪称独立，题目、提示、对照来源和观察结论都由服务持有',()=>{
+test('T9 已看提示不能伪称独立，题目、提示、对照来源和观察结论都由服务持有',async()=>{
   const checks=createChecks()
   const run=changes=>checks.open(user,record,fresh(changes))
   const work=run({phase:'scene'})
@@ -45,16 +45,17 @@ test('T9 已看提示不能伪称独立，题目、提示、对照来源和观�
   assert.equal(result.status,'prompted')
   failure(()=>run(assessment))
   const save=fresh({receipt:result.receipt,material:'new',note:'希望慢一点'})
-  failure(()=>checks.save({...user,id:'peer'},record,save,()=>{}))
-  const check=checks.save(user,record,{...save,status:'independent'},value=>value)
+  await assert.rejects(checks.save({...user,id:'peer'},record,save,()=>{}),{status:409})
+  await assert.rejects(checks.save(user,record,save,async()=>{throw Error('disk unavailable')}),/disk unavailable/)
+  const check=await checks.save(user,record,{...save,status:'independent'},value=>value)
   assert.equal(check.status,'prompted')
   assert.equal(check.help,'prompted')
   assert.equal(check.partner,task.partner)
   assert(!JSON.stringify(check).includes(assessment.answer))
-  failure(()=>checks.save(user,record,save,()=>{}))
+  await assert.rejects(checks.save(user,record,save,()=>{}),{status:409})
 })
 
-test('T10 已见材料、无机会、旧页面或重复生成都不能充当新的独立达成',()=>{
+test('T10 已见材料、无机会、旧页面或重复生成都不能充当新的独立达成',async()=>{
   const checks=createChecks()
   const scene=()=>checks.open(user,record,fresh({phase:'scene'})).finish({task})
   const {challenge}=scene()
@@ -65,8 +66,8 @@ test('T10 已见材料、无机会、旧页面或重复生成都不能充当新�
   const result=work.finish({status:'independent',feedback:'不充分'})
   assert.equal(result.status,'unobserved')
   const save=fresh({receipt:result.receipt,material:'unsure'})
-  failure(()=>checks.save(user,{...record,version:5},save,()=>{}))
-  const check=checks.save(user,record,save,value=>value)
+  await assert.rejects(checks.save(user,{...record,version:5},save,()=>{}),{status:409})
+  const check=await checks.save(user,record,save,value=>value)
   assert.equal(check.status,'unobserved')
   assert.equal(check.help,'prompted')
   const renewed={...record,study:{...study,checks:[check]}}
@@ -75,6 +76,6 @@ test('T10 已见材料、无机会、旧页面或重复生成都不能充当新�
   const next=checks.open(user,record,fresh({phase:'scene'})).finish({task:other})
   const second=checks.open(user,record,{...input,answer:'Can I come?',support:'none',challenge:next.challenge})
   const evaluated=second.finish({status:'independent',feedback:'已问能否同行'})
-  const known=checks.save(user,record,{...save,receipt:evaluated.receipt,material:'familiar'},value=>value)
+  const known=await checks.save(user,record,{...save,receipt:evaluated.receipt,material:'familiar'},value=>value)
   assert.notEqual(known.status,'independent')
 })

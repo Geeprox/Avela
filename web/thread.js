@@ -89,6 +89,8 @@ export class Thread {
 
   start = 0
   spokenLanguage = ''
+  #plays = 0
+  rolePlay
   #limits = restrictions([])
   #turns = new WeakMap()
   #owners = new WeakMap()
@@ -106,11 +108,24 @@ export class Thread {
     this.boundary = this.entries.length
   }
 
+  setRolePlay(active) {
+    this.rolePlay=active ? ++this.#plays : undefined
+  }
+
+  get startingRolePlay() {
+    return !!this.rolePlay && (this.entries.length===this.start || this.entries.at(-1)?.rolePlay!==this.rolePlay)
+  }
+
+  write(role,text,language) {
+    this.entries.push({role,text,language,...this.rolePlay && {rolePlay:this.rolePlay}})
+  }
+
   // Earlier utterances remain visible but cannot re-enter subsequent requests.
-  separate() {
+  separate({keepLimits=false}={}) {
+    this.#limits=keepLimits ? this.limits() : restrictions([])
     this.start = this.entries.length
     this.fragments = null
-    this.#limits = restrictions([])
+    this.setRolePlay(false)
     this.#turns = new WeakMap()
   }
 
@@ -133,7 +148,8 @@ export class Thread {
         last.text += item.delta
         last.end = item.end
       } else {
-        this.entries.push({role:item.role, text:item.delta, start:item.start, end:item.end, voice:true, language:this.spokenLanguage})
+        this.entries.push({role:item.role, text:item.delta, start:item.start, end:item.end, voice:true, language:this.spokenLanguage,
+          ...this.rolePlay && {rolePlay:this.rolePlay}})
       }
       if (item.role==='user') this.#carryTurn(item,this.entries.at(-1),redrawn)
     }
@@ -174,8 +190,9 @@ export class Thread {
         let end=Math.min(i+12000,text.length)
         if (/[\uD800-\uDBFF]/.test(text[end-1]) && end<text.length) end--
         const message={role,text:text.slice(i,end)}
+        if (reflection || intent || voice) message.voice=!!voice
+        if (entry.rolePlay) message.rolePlay=entry.rolePlay
         if (reflection) {
-          message.voice=!!voice
           if (allowed?.length===0 || text.length>12000 || this.#turns.get(entry)===null) message.contextOnly=true
           if (role==='user' && canIdentify && !message.contextOnly) {
             if (!this.#turns.has(entry)) this.#turns.set(entry,crypto.randomUUID())

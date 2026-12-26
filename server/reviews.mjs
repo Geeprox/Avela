@@ -39,7 +39,7 @@ export function createReviews() {
         const job=active.get(group)
         if (job?.version===version) return {operation:job.operation,state:job.state}
       },
-      start({operation,version,memoryRevision},session,cancel) {
+      start({operation,version,memoryRevision,firstReview},session,cancel) {
         const old=work.get(key(operation))
         if (old?.state==='unchanged' && old.version===version && old.memoryRevision===memoryRevision)
           return null
@@ -49,16 +49,18 @@ export function createReviews() {
           if (current.version===version && current.memoryRevision===memoryRevision) conflict()
           finish(current,'cancelled')
         }
-        const job={key:key(operation),scope:group,owner:id,session,operation,version,memoryRevision,state:'working',cancel}
+        const job={key:key(operation),scope:group,owner:id,session,operation,version,memoryRevision,
+          firstReview:version===0 && firstReview===true,state:'working',cancel}
         job.timer=setTimeout(()=>finish(job,'failed'), 150_000).unref()
         active.set(group,job)
         work.set(job.key,job)
         return job
       },
-      confirm({operation,version,memoryRevision}) {
+      confirm({operation,version,memoryRevision},session,{committing=false}={}) {
         const job=active.get(group)
-        if (!job || job.state!=='working' || job.operation!==operation ||
+        if (!job || job.state!=='working' || job.session!==session || job.operation!==operation ||
             job.version!==version || job.memoryRevision!==memoryRevision) conflict()
+        if (committing) clearTimeout(job.timer)
         return job
       },
       cancel(operation) {

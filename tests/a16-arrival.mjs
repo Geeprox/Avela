@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict'
+import {launch} from '../server/app.mjs'
+
+async function hold(page,url,exercise) {
+  const gate=Promise.withResolvers()
+  const pending=[]
+  const pause=route=>{
+    const waiting=gate.promise.then(()=>route.continue())
+    pending.push(waiting)
+    return waiting
+  }
+  await page.route(url,pause)
+  try {await exercise()} finally {
+    gate.resolve()
+    await Promise.all(pending)
+    await page.unroute(url,pause)
+  }
+}
+
+export async function arrivalClassroom({page,provider}) {
+  const goal='我想学着跟来访的客户闲聊。'
+  const first='I met a new neighbour in the lift.'
+  const second='She showed me a photo of her garden.'
+  const titles=new Map([[goal,'聊聊来访的客人'],[first,'说说偶遇'],[second,'从照片聊起']])
+  const reviewed=[],sent=[]
+  const teacher={...provider,async plan({messages},key,signal,context,prior) {
+    const text=messages.find(m=>m.role==='user')?.text
+    reviewed.push({text,previous:prior.plan?.today?.title})
+    return {plan:{assessment:'记下了你想聊的内容。',focus:'试着接一句话',
+      today:{title:titles.get(text),why:'接着你说的事聊。'}}}
+  }}
+  const app=await launch({memoryFile:':memory:',provider:teacher,vault:{get:async()=>'fixture',status:async()=>'keychain'}})
+  const plan=app.origin+'/api/plan'
+  const capture=request=>{
+    if (request.url()!==plan) return
+    const {messages,background,auto}=request.postDataJSON()
+    sent.push({background,auto,words:messages.filter(m=>m.role==='user').map(m=>[m.text,m.voice])})
+  }
+  const act=(name,scope='')=>page.locator(scope+' [data-act="'+name+'"]:visible').first().click()
+  const loaded=()=>page.locator('#studio[data-plan=loaded]').waitFor()
+  const register=async name=>{
+    await act('learners')
+    await act('newLearner')
+    await page.fill('#loginName',name)
+    await page.fill('#loginPassword','synthetic')
+    await act('enterLearner')
+    await page.getByLabel('学习者 · '+name).waitFor()
+    await loaded()
+  }
+  const reopen=async()=>{
+    const [response]=await Promise.all([page.waitForResponse(plan+'/read'),page.reload()])
+    assert.equal(response.status(),200)
+    await loaded()
+    return response.json()
+  }
+  const begin=async text=>{
+    await act('beginClass')
+    assert(await page.isChecked('#reviewClass'))
+    if (text) await page.fill('#firstWords',text)
+  }
+  const enter=async voice=>{
+    const model=app.origin+(voice?'/api/live':'/api/chat')
+    const [result]=await Promise.all([page.waitForResponse(r=>[model,plan+'/save'].includes(r.url()),{timeout:12000}),
+      act(voice?'meetVoice':'meetText')])
+    assert.equal(result.url(),model,'The first lesson should not require an empty plan')
+    assert.equal(result.status(),200)
+    if (voice) await page.getByText('I tried pottery.',{exact:true}).waitFor({timeout:12000})
+    else await page.locator('#utility [data-act=finish]').waitFor()
+  }
+  const finish=async()=>{
+    await act('finish')
+    await page.locator('#inside [data-act=reset]').waitFor()
+  }
+  const home=async()=>{
+    await act('reset','#inside')
+    await page.locator('[data-act=beginClass]:visible').first().waitFor()
+  }
+  page.on('request',capture)
+  try {
+    await page.goto(app.url)
+    await register('Pia')
+    for (const voice of [false,true]) {
+      await begin()
+      await enter(voice)
+      await finish()
+      await home()
+      assert.equal((await reopen()).plan,null)
+      assert.equal(sent.length,0,'The teacher alone supplied no learner evidence')
+    }
+    await begin('这次别评估我')
+    await enter(false)
+    await finish()
+    await home()
+    assert.equal((await reopen()).plan,null)
+    assert.equal(sent.length,0,'The learner declined assessment')
+
+    await register('Dev')
+    await begin(first)
+    await page.uncheck('#reviewClass')
+    await hold(page,plan+'/save',async()=>{
+      await Promise.all([page.waitForRequest(r=>[plan+'/save',app.origin+'/api/chat'].includes(r.url())),act('meetText')])
+      assert.equal(await page.locator('#reviewClass:visible:enabled').count(),0,'Pending consent still appears editable')
+    })
+    await page.locator('#utility [data-act=finish]').waitFor()
+    await finish()
+    await home()
+    const declined=await reopen()
+    assert.equal(declined.automatic,false)
+    assert.equal(declined.plan,null)
+    await act('beginClass')
+    assert(!await page.isChecked('#reviewClass'),'Reopening silently enabled automatic review')
+    await page.keyboard.press('Escape')
+    assert.equal(sent.length,0)
+
+    await register('Nico')
+    await begin(goal)
+    await enter(true)
+    const [response]=await Promise.all([page.waitForResponse(plan),finish()])
+    assert.equal(response.status(),200)
+    await page.locator('#courseStatus .course-note h3').waitFor()
+    await page.keyboard.press('Escape')
+    await finish()
+    await home()
+    const saved=await reopen()
+    assert.equal(saved.automatic,true)
+    assert.equal(saved.plan.today.title,titles.get(goal))
+    assert.deepEqual(sent,[{background:true,auto:true,words:[[goal,false]]}],'One typed goal, no spoken sample, one review')
+
+    // Release lesson one only after lesson two has left its recap and cleared the transcript.
+    await hold(page,plan,async()=>{
+      await begin(first)
+      await enter(false)
+      await Promise.all([page.waitForRequest(plan),finish()])
+      await home()
+      await begin(second)
+      await enter(false)
+      await finish()
+      await home()
+    })
+    await page.locator('#line').filter({hasText:titles.get(second)}).waitFor()
+    const latest=await reopen()
+    assert.equal(latest.plan.today.title,titles.get(second))
+    assert.deepEqual(sent.slice(1),[first,second].map(text=>({background:true,auto:true,words:[[text,false]]})))
+    assert.deepEqual(reviewed,[{text:goal,previous:undefined},{text:first,previous:titles.get(goal)},
+      {text:second,previous:titles.get(first)}])
+  } finally {
+    page.off('request',capture)
+    app.server.closeAllConnections()
+    await new Promise(done=>app.server.close(done))
+  }
+}

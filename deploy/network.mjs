@@ -19,7 +19,7 @@ export async function transport(url,options,execute=spawn,proxy) {
   const headers=Array.from(input.headers,([name,value])=>name+': '+value+'\n').join('')
   const body=input.body && Buffer.from(await input.arrayBuffer())
   const args=['-q','--silent','--connect-timeout','10','--max-time','190','--proto','=https',
-    '--header','@-','--write-out','\n%{response_code}','--request',input.method]
+    '--header','@-','--write-out','\n%{http_connect} %{response_code} %{size_upload}','--request',input.method]
   if (proxy) args.push('--proxy',proxy)
   if (body) args.push('--data-binary','@/dev/fd/3')
   args.push('--url',input.url)
@@ -38,11 +38,17 @@ export async function transport(url,options,execute=spawn,proxy) {
     })
     process.once('close',code=>{
       const response=Buffer.concat(chunks)
-      const status=Number(response.subarray(-3).toString())
-      if (code!==0 || response.at(-4)!==10 || !(status>=200 && status<600)) return fail()
+      const end=response.lastIndexOf(10)
+      if (end<0) return fail()
+      const info=response.subarray(end+1).toString()
+      if (proxy && code===56 && /^[45]\d{2} 000 0$/.test(info))
+        return reject(Object.assign(new Error('Proxy refused tunnel'),{code:'AVELA_TUNNEL_REFUSED'}))
+      const match=/^\d{3} ([2-5]\d{2}) \d+$/.exec(info)
+      if (code!==0 || !match) return fail()
+      const status=Number(match[1])
       // Live creates a session with 201, while Responses and Images return 200.
       const hasBody=status<300 && status!==204 && status!==205
-      resolve(new Response(hasBody?response.subarray(0,-4):null,{status}))
+      resolve(new Response(hasBody?response.subarray(0,end):null,{status}))
     })
     process.stdin.on('error',fail)
     process.stdin.end(headers)

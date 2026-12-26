@@ -68,6 +68,7 @@ if (typeof prefs.language !== 'string' || !prefs.language.trim()) prefs.language
 let notes = read('notes',[])
 if (!Array.isArray(notes)) notes = []
 let thread = new Thread()
+const firstReviews=new WeakSet()
 let account = {key:'checking',models:{}}
 let mode='home', comparison=false, openingRequest=null, studyId
 let view = 'film', writing = false, goal = '', captions = true
@@ -156,7 +157,7 @@ function goFree() {
   studio.reset()
   mode='free'
   comparison=false
-  thread.separate()
+  thread.separate({keepLimits:true})
   writing=false
   switchView('film')
 }
@@ -198,12 +199,13 @@ async function enterClass(voiceMode) {
   const record=planning.current()
   const writingPlan=person && journal.revision()!==null
   if (writingPlan && (!record || !option || String(record.version)!==first.dataset.version)) return beginClass()
-  first.disabled=true
+  const controls=$('inside').querySelectorAll('input:enabled,button[data-act^="meet"]:enabled')
+  for (const control of controls) control.disabled=true
   const issue=$('classIssue')
   const revision=journal.revision()
   const initial=restrictions([{role:'user',text:first.value}])
   try {
-    if (writingPlan && !initial.privateSession && !initial.noAssessment) await planning.configure(option.checked)
+    const firstReview=writingPlan && !initial.privateSession && !initial.noAssessment && await planning.configure(option.checked)
     if (!first.isConnected || !$('sheet').open || journal.revision()!==revision) return
     mode='learn'
     comparison=!!$('comparison')?.checked && !$('privateLesson')?.checked && !initial.noAssessment && !initial.privateSession
@@ -213,11 +215,12 @@ async function enterClass(voiceMode) {
     studio.reset()
     goal=lastError=''
     thread=new Thread()
+    if (firstReview) firstReviews.add(thread)
     allowText=true
     const message=first.value.trim()
     if (voiceMode) {
       if (message) {
-        thread.entries.push({role:'user',text:message,language:prefs.language})
+        thread.write('user',message,prefs.language)
         const stopping=respectLimits()
         if (stopping) await stopping
         if (!first.isConnected || !$('sheet').open || journal.revision()!==revision) return
@@ -229,9 +232,10 @@ async function enterClass(voiceMode) {
       send()
     } else beginWriting(true)
   } catch (err) {
-    first.disabled=false
     issue.textContent=reason(err)
     if (err.status===409) planning.sync()
+  } finally {
+    for (const control of controls) control.disabled=false
   }
 }
 function renderBackdrop() {
@@ -260,14 +264,14 @@ function renderFrame() {
   $('studio').classList.toggle('writing',writing)
   $('composer').hidden = !writing
   const where=studio.current()
-  const choosing=where && !voice && thread.entries.length===thread.start
+  const choosing=where && !voice && thread.startingRolePlay
   $('place').innerHTML = choosing ? ico('frame')+'换个情境' : !where ? ico('frame')+'情境' : ico('pin') + '<span><small>'+esc(where.place.toUpperCase())+'</small><strong>'+esc(where.title)+'</strong></span>'+ico('down',15)
   renderConnection()
 }
 function controls() {
   const active = voice?.phase === 'active'
   const closing = voice?.phase === 'closing'
-  const label = !voice ? (thread.entries.length>thread.start ? '接着聊' : mode==='learn' ? '开始练习' : '开始对话')
+  const label = !voice ? (thread.entries.length>thread.start && !thread.startingRolePlay ? '接着聊' : mode==='learn' ? '开始练习' : '开始对话')
     : active ? (voice.muted ? '恢复收音' : '静音') : closing ? '正在结束' : '取消连接'
   $('talkLabel').textContent = label
   $('talk').setAttribute('aria-label',label)
@@ -330,13 +334,13 @@ function renderContent(forceBottom=true) {
   const follow = forceBottom || holder.scrollHeight - holder.scrollTop - holder.clientHeight < 54
   const transcriptMode = view === 'text'
   const hide = voice && !transcriptMode && !captions
-  const invitation = !latest && !voice && !preview
+  const invitation = (!latest || thread.startingRolePlay && !transcriptMode) && !voice && !preview
   const past = transcriptMode ? transcript(items.slice(0,-1)) : ''
   if (past !== renderedPast) {
     $('history').innerHTML = past
     renderedPast = past
   }
-  $('speaker').textContent = !preview && latest?.role === 'user' ? '我' : 'Elena'
+  $('speaker').textContent = !invitation && !preview && latest?.role === 'user' ? '我' : 'Elena'
   $('role').textContent = preview ? '英语原声 · 预录' : (studio.current() && (invitation?'情境练习':studio.current().title)) ||
     ({learn:prefs.language+' · 私人教师',free:'只聊天'}[mode] || 'AI 私人教师')
   $('moment').classList.toggle('welcome',invitation && view === 'film')
@@ -348,7 +352,7 @@ function renderContent(forceBottom=true) {
   line.classList.remove('long-title')
   if (invitation && mode==='home') {
     tools=arrival()
-  } else if (invitation && (mode==='learn')) {
+  } else if (invitation && (mode==='learn' || studio.current())) {
     const exercise=studio.current()
     line.textContent=exercise?.title || (pending?'':'你好。')
     sub.textContent=exercise?.situation || ''
@@ -448,6 +452,10 @@ function respectLimits() {
   if (limits.noAssessment || limits.privateSession) {
     planning.cancel()
     journal.invalidate()
+    if (limits.privateSession && studio.source()==='personal') {
+      studio.reset()
+      thread.setRolePlay(false)
+    }
   }
   if (wasComparing && limits.stopComparison && !limits.privateSession && !limits.noAssessment)
     return stopComparison(!voice)
@@ -467,6 +475,7 @@ function context(reflection=false,identify=false) {
   return {language:prefs.language,eagerness:prefs.eagerness,goal,intent,
     comparison:allowed,...allowed && studyId && {studyId},...limits.stopComparison && {stopComparison:true},
     scene:custom?'custom':'free',
+    ...custom && {rolePlay:thread.rolePlay},
     situation:custom ? [custom.title,custom.place,custom.role,custom.situation].filter(Boolean).join(' · ') : undefined,
     memoryRevision:limits.privateSession?null:journal.revision(),
     messages:thread.context({reflection,intent,identify:identify && !!person && journal.revision()!==null && intent!=='free',language:prefs.language})}
@@ -478,10 +487,8 @@ const journal = createJournal({
   nas:()=>!!account.nas,lesson:()=>context(true), language:()=>prefs.language, receipt:entry=>thread.receipts.push(entry),
   separate() {
     planning.cancel()
-    if (studio.personal()) {
-      studio.reset()
-      if (mode==='learn') mode='free'
-    }
+    studio.stop()
+    if (studio.source()!=='own') studio.reset()
     practice.invalidate()
     delete $('studio').dataset.plan
     pending?.abort()
@@ -490,7 +497,8 @@ const journal = createJournal({
       voice.session.end()
       notice('记忆设置已变化。请重新接通，让 Elena 使用最新资料。')
     }
-    thread.separate()
+    thread.separate({keepLimits:true})
+    if (studio.current()) thread.setRolePlay(true)
   },
   rerender:()=>{renderFrame();renderContent(false)}
 })
@@ -504,18 +512,20 @@ const practice = createTransfer({
 
 const teaching = {api,ready,busy:()=>!!(pending || voice),lesson:()=>context(true),
   receipt:entry=>thread.receipts.push(entry),ui:{sheet,button,esc,close,notice,settings,
-    resetScene:()=>{comparison=false;studyId=undefined;studio.reset();thread.separate();practice.invalidate();journal.invalidate();pending?.abort();voice?.session.end();render()},rerender:()=>renderContent(false)}}
+    resetScene:()=>{comparison=false;studyId=undefined;studio.reset();thread.separate({keepLimits:true});practice.invalidate();journal.invalidate();pending?.abort();voice?.session.end();render()},rerender:()=>renderContent(false)}}
 const studio = createScenes({...teaching,prefs,apply(){
-  mode=studio.current()?'learn':'free'
-  thread.separate()
+  if (mode==='home') mode='learn'
+  thread.setRolePlay(!!studio.current())
   practice.invalidate()
   journal.invalidate()
   stopPreview()
   close()
+  if (!studio.current()) return render()
   writing=false
   switchView('film')
 }})
-const planning = createPlanning({...teaching,lesson:()=>context(true,true),person,stage:studio.stage,reload:journal.reload,begin:beginClass,
+const planning = createPlanning({...teaching,lesson:()=>context(true,true),firstReview:()=>firstReviews.has(thread),
+  person,stage:studio.stage,reload:journal.reload,begin:beginClass,
   refreshHome() {
     $('studio').dataset.plan='loaded'
     const study=planning.current()?.study
@@ -644,7 +654,7 @@ function handleVoice(call,event) {
     lastError = event.message || ''
     if (call.next === 'write') beginWriting()
     else render()
-    if (call.began && !lastError && call.next!=='write' && call.next!=='leaving' && thread.entries.slice(thread.boundary).some(m=>m.role==='user')) planning.afterLesson()
+    if (call.began && !lastError && call.next==='review' && event.confirmed) planning.afterLesson()
     if (call.next === 'review') recap()
     else if (lastError) notice(lastError)
     return
@@ -735,7 +745,7 @@ function toggleWriting() {
   } else openKeyboard()
 }
 function openKeyboard() {
-  if (studio.current() && mode==='learn' && !thread.context().length && !$('draft').value.trim()) {
+  if (thread.startingRolePlay && mode==='learn' && !thread.limits().noAssessment && !$('draft').value.trim()) {
     if (!ready()) return settings()
     return sheet(studio.current()?.title || '情境练习',
       '<p>'+esc(studio.current()?.situation || '')+'</p>'+journal.option()+button('startText','请 Elena 开始','primary','keyboard'),'connect')
@@ -758,7 +768,7 @@ async function send(opening=false) {
   if (opening) openingRequest=request
   lastError = ''
   if (!opening) {
-    thread.entries.push({role:'user',text,language})
+    thread.write('user',text,language)
     const stopping=respectLimits()
     if (stopping) await stopping
     if (request.signal.aborted) {
@@ -772,7 +782,7 @@ async function send(opening=false) {
     const result = await api('chat',{...context(),opening},request.signal)
     if (request.signal.aborted) throw new Error('Cancelled')
     journal.invalidate(true)
-    thread.entries.push({role:'assistant',text:result.text,language})
+    thread.write('assistant',result.text,language)
     if (result.usage) thread.receipts.push({title:'文字 · 模型用量',usage:result.usage})
   } catch (err) {
     if (!opening) {
@@ -824,7 +834,7 @@ const actions = {
   close, settings, talk, start, write:toggleWriting, goal:chooseGoal,
   language:languages, notes:openNotes,
   film() {
-    if (!writing && !thread.entries.length && !busyClass()) {mode='home';stopPreview();studio.reset()}
+    if (!writing && !thread.entries.length && !busyClass()) {mode='home';stopPreview();studio.reset();thread.setRolePlay(false)}
     writing = false
     switchView('film')
   },
@@ -865,7 +875,7 @@ const actions = {
       planning.cancel()
       studio.reset()
       goal=''
-      if (!busyClass()) thread.separate()
+      if (!busyClass()) thread.separate({keepLimits:true})
     }
     prefs.language = value
     planning.sync()

@@ -46,6 +46,12 @@ function fit(items, budget) {
   return selected
 }
 
+function rolePlay(id) {
+  if (id===undefined) return
+  if (!Number.isSafeInteger(id) || id<1) throw error(400,'情境编号无效。')
+  return id
+}
+
 function context(body, memories, live=false) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw error(400, '课堂请求格式有误。')
   const { language = '英语', goal = '', scene = 'free', messages = [] } = body
@@ -64,13 +70,14 @@ function context(body, memories, live=false) {
     if (typeof body.situation!=='string' || !body.situation.trim() || body.situation.length>900)
       throw error(400,'请简短描述想练习的场景。')
     settings.scene=body.situation.trim()
+    settings.rolePlay=rolePlay(body.rolePlay)
   }
   const history = messages.map((message, index) => {
     if (!['user', 'assistant'].includes(message?.role) || typeof message.text !== 'string' || !message.text.trim())
       throw error(400, '对话中有无法读取的发言。')
     if (message.text.length > 12000) throw error(400, '单条发言过长，请拆成几段。')
     if (message.voice !== undefined && typeof message.voice !== 'boolean') throw error(400, '发言来源有误。')
-    return { index, role: message.role, text: message.text, voice: message.voice === true,
+    return { index, role:message.role, text:message.text, voice:message.voice, rolePlay:rolePlay(message.rolePlay),
       ...message.gapBefore===true && {gapBefore:true},
       ...message.contextOnly===true && {contextOnly:true},
       ...message.possibleRepeat===true && {possibleRepeat:true} }
@@ -92,6 +99,18 @@ const gap='〔前文有省略〕'
 
 function turn({role,text,gapBefore},omitted=false) {
   return {role,content:gapBefore || omitted ? gap+text : text}
+}
+
+function sources(messages) {
+  const typed=[],transcribed=[],plays={}
+  for (const [i,m] of messages.entries()) {
+    if (m.voice===true) transcribed.push(i+1)
+    if (m.voice===false) typed.push(i+1)
+    if (m.rolePlay) (plays[m.rolePlay]??=[]).push(i+1)
+  }
+  if (!typed.length && !transcribed.length && !Object.keys(plays).length) return ''
+  return '\n课堂资料之后的发言从 1 开始编号。typed 为文字，transcribed 为语音转写，未标记的来源未知。转写不能证明原声播放、字幕可见或对方听清。plays 按情境编号列出当时的发言。与当前 rolePlay 不同的情境已经退出，仍可接着讨论原话。尊重最新意愿，台词不代表本人经历。\n'+
+    JSON.stringify({typed,transcribed,plays})
 }
 
 function tailWithinJsonBytes(text,budget) {
@@ -123,22 +142,24 @@ function liveWindow(messages,room) {
   const reserve=Math.min(total,Math.max(turnAllowance,needed))
 
   function take(budget) {
-    if (messages.length<=127 && total<=budget) return all
+    if (messages.length<=127 && total<=budget) return messages
     const kept=new Map()
     function projected() {
       let previous=-1
       return [...kept.keys()].sort((a,b)=>a-b).map(index=>{
-        const row=turn(kept.get(index),index>previous+1)
+        const message=kept.get(index)
+        const row=index>previous+1 ? {...message,gapBefore:true} : message
         previous=index
         return row
       })
     }
+    const size=()=>bytes(projected().map(m=>turn(m)))
     function keep(index,limit,partial=false) {
       if (index<0 || kept.has(index)) return true
       if (kept.size>=127) return false
       const message=messages[index]
       kept.set(index,message)
-      const over=bytes(projected())-limit
+      const over=size()-limit
       if (over<=0) return true
       const text=partial && tailWithinJsonBytes(message.text,bytes(message.text)-2-over)
       if (text) {
@@ -150,9 +171,9 @@ function liveWindow(messages,room) {
     }
     if (!keep(learner,budget-reply)) keep(learner,budget-reply-(opening<=turnAllowance?opening:0),true)
     keep(first,budget-reply)
-    if (last>learner && !keep(last,budget)) keep(last,Math.min(budget,bytes(projected())+reply),true)
+    if (last>learner && !keep(last,budget)) keep(last,Math.min(budget,size()+reply),true)
     const change=messages.findLastIndex(m=>m.role==='user' && switchLanguage(m.text))
-    const used=bytes(projected())
+    const used=size()
     const openingLimit=used+Math.floor((budget-used)/3)
     keep(change,openingLimit)
     if (kept.has(first)) {
@@ -259,7 +280,8 @@ function teachingInput({messages, memories, ...settings}, live = false, prior) {
       include('study',guidance({study:prior.study},true,remaining)?.study)
     }
   }
-  const history=live ? window.take(liveByteBudget-Buffer.byteLength(content)) : messages.map(m=>turn(m))
+  const selectedTurns=live ? window.take(liveByteBudget-Buffer.byteLength(content)) : messages
+  const history=selectedTurns.map(m=>turn(m))
   if (live) limit=Math.min(6800,liveByteBudget-bytes(history))
   if (advice) {
     for (const key of ['next','focus']) include(key,advice[key])
@@ -275,7 +297,7 @@ function teachingInput({messages, memories, ...settings}, live = false, prior) {
   const budget = (live?limit:Infinity) - Buffer.byteLength(prefix + JSON.stringify({...settings, memories:settings.memories||[]}))
   const selected = [...(settings.memories||[]),...fit(records.filter(x=>!settings.memories?.includes(x)),budget-(settings.memories?1:0))]
   if (selected.length) content = prefix + JSON.stringify({...settings, memories:selected})
-  return [{role:'user',content},...history]
+  return {input:[{role:'user',content},...history],origins:sources(selectedTurns)}
 }
 
 function liveInput(input) {
@@ -337,9 +359,10 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
       if (response.ok) data = await response.json()
       else await response.body?.cancel()
       combined.throwIfAborted()
-    } catch {
+    } catch (cause) {
       if (signal?.aborted) throw error(499, '本次请求已取消。')
       if (deadline.aborted) throw error(504, '连接超时，请稍后再试。')
+      if (cause?.code==='AVELA_TUNNEL_REFUSED') throw error(503,'Mac 代理未能接通，请检查代理后重试。')
       throw error(502, '未能从 OpenAI 获得有效回复，请检查网络后重试。')
     }
     if (!response.ok) throw upstreamError(response.status)
@@ -348,8 +371,9 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
 
   async function live(body, key, signal, memories = [], prior) {
     const lesson=context(body, memories,true)
-    const input = liveInput(teachingInput(lesson, true, prior))
-    const policy=teachingPolicy(lesson)
+    const history=teachingInput(lesson,true,prior)
+    const input=liveInput(history.input)
+    const policy=teachingPolicy(lesson)+history.origins
     const canRecall=lesson.intent==='learn' && prior && Number.isSafeInteger(body.memoryRevision)
     const consultation=canRecall?'如果以往的提示、未解问题或本人更正能改变接下来的帮助，可以委托后台教师按主题查阅学习记录。':''
     const { sdp, eagerness = 'low' } = body
@@ -380,12 +404,13 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
   async function chat(body, key, signal, memories = [], prior) {
     const lesson=context(body,memories)
     if (body.opening===true) {
-      if (lesson.messages.length || lesson.intent!=='learn') throw error(400,'当前对话无法重新开场。')
+      const newScene=lesson.rolePlay && !lesson.messages.some(m=>m.rolePlay===lesson.rolePlay)
+      if (lesson.messages.length && !newScene || lesson.intent!=='learn') throw error(400,'当前对话无法重新开场。')
     } else if (lesson.messages.at(-1)?.role!=='user') throw error(400,'请先写下想说的话。')
-    const input = teachingInput(lesson,false,prior)
+    const {input,origins}=teachingInput(lesson,false,prior)
     const data = await post('responses', {
       model, store: false, input,
-      instructions: (lesson.intent==='free'?identity:teacher)+'\n'+teachingPolicy(lesson)+'\n现在通过文字直接和学习者交流。只有本次随附的设置、获准使用的背景资料与文字，没有原声、相机或私人手记。除非被要求详细讲解，像口语一样只说一两句短话，开场也一样。纯文本，不用表情、列表或小标题。',
+      instructions: (lesson.intent==='free'?identity:teacher)+'\n'+teachingPolicy(lesson)+origins+'\n现在通过文字直接和学习者交流。只有本次随附的设置、获准使用的背景资料与文字，没有原声、相机或私人手记。除非被要求详细讲解，像口语一样只说一两句短话，开场也一样。纯文本，不用表情、列表或小标题。',
     }, key, signal, 120_000)
     return extractReply(data)
   }
@@ -465,7 +490,9 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
         redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(9000)])})
       await probe.body?.cancel()
       return {reachable:probe.status===401,status:probe.status}
-    } catch {return {reachable:false}}
+    } catch (cause) {
+      return {reachable:false,...cause?.code==='AVELA_TUNNEL_REFUSED' && {proxy:true}}
+    }
   }
   return { live, chat, reflect, transfer:practice, plan:design('plan'), scenario:design('scenario'), check,backdrop,connectivity,
     models: { live: liveModel, teacher: model } }

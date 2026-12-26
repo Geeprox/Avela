@@ -4,7 +4,7 @@ const instructions = `你在帮私人语言教师 Elena 整理可以交给学习
 
 从学习者这次实际表达的需要和表现出发，想想哪些信息能让下次教学更贴合本人。可提出不同的尝试、放弃旧设想，或完全不留记录。没有足够证据、只有寒暄、没有新增价值、学习者拒绝记录时，返回空的 proposals。无需凑数或逐项打分。
 
-每条建议用中文写给本人看。text 不超过 600 个字符。evidence 是 messages 中一条 role 为 user 的原话里连续、最短且足以支持提议的片段，最多 240 个字符。messageIndex 对应那条发言自带的 index。不能把老师的示范、设置、旧记忆或虚构情节当作本人证据。只看到转写，看不到原声，不根据它评判发音或断言听力。不要收录凭证、姓名、住址、联系方式、医疗隐私或与教学无关的私人细节。不要推断身份、人格和永久水平。
+每条建议用中文写给本人看。text 不超过 600 个字符。evidence 是 messages 中一条 role 为 user 的原话里连续、最短且足以支持提议的片段，最多 240 个字符。messageIndex 对应那条发言自带的 index。不能把老师的示范、设置、旧记忆或虚构情节当作本人证据。带有 rolePlay 的发言是角色台词，只关注实际使用的表达。statement 和 goal 需要 allowed 包含 self。只看到转写，看不到原声，不根据它评判发音或断言听力。不要收录凭证、姓名、住址、联系方式、医疗隐私或与教学无关的私人细节。不要推断身份、人格和永久水平。
 
 kind 可为 statement（本人陈述）、goal（本人目标）、observation（本次可核对的行为）、hypothesis（待验证的猜测，明说不确定性）或 strategy（某种教学尝试及适用条件）。observation 的 support 区分 independent 独立完成、prompted 提示后完成、imitated 跟读和 unknown 帮助不详，其他类型填 unknown。片段开头和 gapBefore 处可能缺失上下文，不能仅凭没看到提示就断言独立完成。possibleRepeat 表示此前已有示范，禁止断言独立。allowed 为空时不引用。只有 allowed 含 observed 且原话确实体现本门语言中的行为时才能记录 observation。自称能做到、其他语言的表现不能当作本门语言的能力。
 
@@ -63,6 +63,7 @@ export function readProposals(text, {language,messages,memories}) {
     const evidence = checked(row.evidence,240)
     if (!learner?.allowed.length || !learner.text.includes(evidence)) invalid()
     if (kind==='observation' && !learner.allowed.includes('observed')) invalid()
+    if (['goal','statement'].includes(kind) && !learner.allowed.includes('self')) invalid()
     if (support==='independent' && (learner.possibleRepeat || learner.gapBefore)) invalid()
     if (replaceId !== null) {
       if (kind !== 'statement' || typeof replaceId !== 'string' || replaced.has(replaceId)) invalid()

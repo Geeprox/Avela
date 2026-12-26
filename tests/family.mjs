@@ -341,6 +341,7 @@ export async function restartFamily({dir,lock}) {
     if (!app) return
     app.server.closeAllConnections()
     await new Promise(resolve=>app.server.close(resolve))
+    await app.drained
     app=null
   }
   const send=async(route,fields,status=200)=>{
@@ -379,6 +380,20 @@ export async function restartFamily({dir,lock}) {
         return post(path,body,phase)
       },provider
     })
+    const first={...ctx,language:'日语',version:0,intent:'learn',auto:true,background:true,firstReview:true,
+      operation:crypto.randomUUID(),messages:[{role:'user',voice:false,text:'我想听懂邻居的问候。'}]}
+    const firstResult=await invoke('/api/plan',first,{plan:async()=>{
+      const other=await post('/api/learners/enter',{...input,mode:'login'})
+      const mismatched={...first,learnerSession:other.token,plan:{focus:'过期请求'}}
+      await post('/api/plan',mismatched,'finish',409)
+      const before=await post('/api/plan/read',first)
+      assert.equal(before.version,0)
+      assert.equal(before.review.operation,first.operation)
+      return {plan:{focus:'听懂问候'}}
+    }})
+    assert.equal(firstResult.record.automatic,true)
+    assert.equal(firstResult.record.version,1)
+    assert.equal((await post('/api/plan/read',first)).plan.focus,'听懂问候')
     const result=await invoke('/api/plan',{...ctx,plan:{focus:'untrusted'}},{plan:async(lesson,key,signal,history,prior)=>{
       assert.equal(prior.brief,'旅途聊天')
       assert(!lesson.learnerSession)

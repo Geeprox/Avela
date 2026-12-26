@@ -2,13 +2,15 @@ import {journeyView,journalSource,classroomPairs} from './journey.js'
 import {revisitBasis} from './evidence.js'
 
 const $ = id=>document.getElementById(id)
-const signature=({language,memoryRevision,messages,comparison,studyId,stopComparison,intent,goal})=>JSON.stringify([language,memoryRevision,messages,comparison,studyId,stopComparison,intent,goal])
+const signature=({language,memoryRevision,messages,comparison,studyId,stopComparison,intent,goal})=>
+  JSON.stringify([language,memoryRevision,messages.filter(m=>m.role==='user'),comparison,studyId,stopComparison,intent,goal])
 const allowed=({intent,stopComparison})=>intent!=='free' && !stopComparison
 const studyActions={proposed:['accept','discard'],active:['save','pause','discard'],paused:['resume','discard']}
-export function createPlanning({ui,person,api,lesson,ready,busy,receipt,stage,reload,begin,refreshHome}) {
+export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,receipt,stage,reload,begin,refreshHome}) {
   const {sheet,esc,button,notice,close}=ui
   const channel=person && typeof BroadcastChannel==='function' ? new BroadcastChannel('avela.plan.'+person.id) : null
-  let record,task,unchanged=false,processed='',issue='',generation=0,tab='plan',queued,poll
+  let record,task,unchanged=false,processed='',issue='',generation=0,tab='plan',poll
+  const queued=[]
   let archive,selection,drawnRevision,receiptText=''
   const visible=()=> $('sheet').open && $('sheet').dataset.panel==='journey'
   const panel=html=>sheet(tab==='profile'?'我的能力':'学习旅程',html,'journey')
@@ -90,7 +92,7 @@ export function createPlanning({ui,person,api,lesson,ready,busy,receipt,stage,re
     if (!leaving || !task?.background) task?.controller.abort()
     task=record=null
     issue=processed=''
-    queued=null
+    queued.length=0
   }
   async function sync() {
     if (!person || task) return
@@ -172,7 +174,7 @@ export function createPlanning({ui,person,api,lesson,ready,busy,receipt,stage,re
     if (task) {
       if (action!=='pause' || !task.background) return false
       task.controller.abort()
-      queued=null
+      queued.length=0
     }
     clearTimeout(poll)
     const controller=new AbortController()
@@ -283,7 +285,7 @@ export function createPlanning({ui,person,api,lesson,ready,busy,receipt,stage,re
         return
       }
     }
-    return run(op,false,id,correction)
+    return run(op,{evidenceId:id,correction})
   }
   function cancelEvidence() {
     if (!inProfile() || !selection) return
@@ -298,23 +300,26 @@ export function createPlanning({ui,person,api,lesson,ready,busy,receipt,stage,re
     target?.focus()
   }
   async function configure(automatic) {
-    if (task && !(task.background && record?.automatic===automatic)) throw {safeMessage:'上一段交流还在整理中，请稍后再试。'}
     if (!active()) throw {safeMessage:'进度已变化，请先回到今日课堂。'}
     const {language,version,brief}=record
+    const defer=automatic && version===0
+    if (task && !(task.background && (record.automatic===automatic || defer))) throw {safeMessage:'上一段交流还在整理中，请稍后再试。'}
     const {memoryRevision}=lesson()
     const stamp=++generation
     clearHistory()
-    if (!version || automatic!==record.automatic) {
+    if (!defer && (!version || automatic!==record.automatic)) {
       const next=await api('plan/save',{language,memoryRevision,version,brief,automatic})
       if (stamp!==generation) throw {safeMessage:'请重新打开课堂。'}
       record=next
       announce()
     }
     processed=issue=''
+    return defer
   }
-  async function run(op,auto=false,evidenceId,correction) {
-    if (task || busy() || !person) return
-    const input=lesson()
+  async function run(op,{evidenceId,correction,review}={}) {
+    const auto=!!review
+    if (task || (!auto && busy()) || !person) return
+    const input=review ?? lesson()
     if (input.memoryRevision===null) return
     if (auto && (!ready() || processed===signature(input))) return
     if (!auto && !active()) return open()
@@ -345,7 +350,8 @@ export function createPlanning({ui,person,api,lesson,ready,busy,receipt,stage,re
       const {language,memoryRevision}=input
       let previous=initial ?? await read(language,signal)
       if (signal.aborted) return
-      if (auto && (!previous.automatic || initial && previous.version!==initial.version)) return
+      const first=auto && previous.version===0 && input.firstReview===true
+      if (auto && (!previous.automatic && !first || initial && previous.version!==initial.version)) return
       if (settings && (settings.brief!==previous.brief || settings.automatic!==previous.automatic)) {
         previous=await api('plan/save',{...settings,language,memoryRevision,version:previous.version},signal)
         if (signal.aborted) return
@@ -374,14 +380,14 @@ export function createPlanning({ui,person,api,lesson,ready,busy,receipt,stage,re
         task.operation=operation
         let result
         try {
-          result=await api('plan',{...input,version:previous.version,auto,operation,background},signal)
+          result=await api('plan',{...input,firstReview:first||undefined,version:previous.version,auto,operation,background},signal)
         } catch(err) {
           if (signal.aborted || (err.status && err.status<500)) throw err
           const current=await read(language,signal)
           if (![current.plan,current.study].some(item=>item?.operation===operation && item.fromVersion===previous.version)) throw err
           result={record:current}
         }
-        if (signal.aborted) return
+        if (signal.aborted || task?.controller!==controller) return
         record=result.record
         processed=signature(input)
         unchanged=record.version===previous.version
@@ -389,13 +395,13 @@ export function createPlanning({ui,person,api,lesson,ready,busy,receipt,stage,re
         if (op==='correct') ui.resetScene()
         announce()
         if (result.usage) receipt({title:'能力评估与备课',usage:result.usage})
-        if (!$('sheet').open) notice('下一课已就绪。')
+        if (!queued.length && !$('sheet').open) notice('下一课已就绪。')
       } else if (op==='connect') ui.settings()
       else {close();notice('已保存目标和偏好。')}
     } catch(err) {
-      if (signal.aborted) return
+      if (signal.aborted || task?.controller!==controller) return
       issue=error(err)
-      if (err.status===409) {record=null;await reload()}
+      if (err.status===409) {queued.length=0;record=null;await reload()}
       if (!$('sheet').open) notice('课程未更新。'+issue)
     } finally {
       if (task?.controller===controller) {
@@ -406,23 +412,31 @@ export function createPlanning({ui,person,api,lesson,ready,busy,receipt,stage,re
           else if (issue) panel('<p class="alert">'+esc(issue)+'</p>'+link())
           else open(tab)
         }
-        const next=queued
-        queued=null
-        if (next && next.key===signature(lesson())) afterLesson(next.saved)
+        continueReviews()
       }
+    }
+  }
+  function continueReviews() {
+    if (task || !queued.length) return
+    const here=lesson()
+    while (queued.length) {
+      const {key,input}=queued.shift()
+      if (!ready() || !current() || key===processed || input.language!==here.language ||
+          input.memoryRevision!==here.memoryRevision) continue
+      if (!record.automatic && !(record.version===0 && input.firstReview)) continue
+      return run('design',{review:input})
     }
   }
   function afterLesson(saved=false) {
     const input=lesson()
     if (!person || !ready() || busy() || input.memoryRevision===null || input.intent==='free') return
     if (!saved && !input.messages.some(m=>m.role==='user' && m.text.trim())) return
-    if (task) {
-      const key=signature(input)
-      if (!task.design || key!==task.key) queued={key,saved}
-      return
-    }
-    if (current()?.automatic===false) return
-    run('design',true)
+    const key=signature(input)
+    if (key===processed || task?.key===key || queued.some(q=>q.key===key)) return
+    const first=input.intent==='learn' && record?.version===0 && firstReview?.() && input.messages.some(m=>m.role==='user')
+    if (!current()?.automatic && !first) return
+    queued.push({key,input:first?{...input,firstReview:true}:input})
+    continueReviews()
   }
   return {
     link,cancel,detach:()=>cancel({leaving:true}),afterLesson,current,configure,changeStudy,sync,summary,pending:()=>!!task && !task.background,

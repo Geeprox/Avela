@@ -9,9 +9,10 @@ import { createLearners } from './learners.mjs'
 import { pathToFileURL } from 'node:url'
 import { createProvider } from './provider.mjs'
 import { restrictions } from '../web/thread.js'
-import { library, recall, learningClues, lessonRecord } from './recall.mjs'
+import { library, recall, learningClues } from './recall.mjs'
 import { createReviews } from './reviews.mjs'
 import {createChecks,scopeLesson} from './checks.mjs'
+import {createFiles} from './files.mjs'
 
 const assets = new Map([
   ['/', 'text/html; charset=utf-8'],
@@ -66,11 +67,13 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
   const local = library(memoryFile)
   const root = edge?.data ?? (memoryFile === ':memory:' ? null : dirname(memoryFile))
   const learners = createLearners(root ? join(root,'learners.sqlite') : ':memory:')
+  const files=edge && createFiles({spawn:edge.spawn})
+  const learnerFile=id=>join(root,'learners',id,'teacher.sqlite')
   const ephemeral = new Map()
   const reviews = createReviews()
   const checks=createChecks()
   function personal(id) {
-    if (root) return library(join(root,'learners',id,'teacher.sqlite'))
+    if (root) return library(learnerFile(id))
     if (!ephemeral.has(id)) ephemeral.set(id,library(':memory:'))
     return ephemeral.get(id)
   }
@@ -124,6 +127,13 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
         if (route==='/api/learners/list') return json(res,200,learners.list())
         if (route==='/api/learners/enter') return json(res,200,await learners.enter(body))
         if (route==='/api/learners/leave') {
+          if (files) {
+            try {memories=await files.open(learnerFile(learners.resolve(session).id))}
+            catch(err) {
+              if (err.status===401) return json(res,200,{ok:false})
+              throw err
+            }
+          }
           const ok=learners.leave(session)
           if (ok) {
             reviews.revoke({session})
@@ -137,15 +147,22 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
         if ([400,401,409].includes(error.status)) return fail(error.status,error.message)
         return fail(503,'学习档案暂不可用。')
       }
-      if (person) memories=personal(person.id)
       if (edge) {
-        const profile = createHash('sha256').update(bearer).digest('hex')
-        if (!person) memories = library(join(edge.data,profile,'teacher.sqlite'))
         if (route === '/api/status') return json(res,200,{
           key:req.headers['x-avela-status'] || 'missing', models:provider.models, mac:true, nas:true
         })
         if (route === '/api/configure' || route === '/api/remove') return fail(404,'请在本机管理密钥。')
-      }
+        const file=person ? learnerFile(person.id) :
+          join(edge.data,createHash('sha256').update(bearer).digest('hex'),'teacher.sqlite')
+        try {
+          memories=await files.open(file)
+          if (abort.signal.aborted) return
+          if (person) learners.resolve(session)
+        } catch(err) {
+          if (err.status===401) return fail(401,err.message)
+          return fail(503,'档案暂不可用。')
+        }
+      } else if (person) memories=personal(person.id)
       if (route === '/api/status')
         return json(res,200,{key:await vault.status(),models:provider.models,mac:process.platform === 'darwin'})
       if (route === '/api/configure' || route === '/api/remove') {
@@ -160,8 +177,8 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
       }
       if (route === '/api/memory' || route === '/api/memory/commit') {
         try {
-          if (route==='/api/memory') return json(res,200,memories.read())
-          const changed=memories.commit(body)
+          if (route==='/api/memory') return json(res,200,await memories.read())
+          const changed=await memories.commit(body)
           if (person) {
             reviews.revoke({id:person.id})
             checks.revoke({id:person.id})
@@ -193,9 +210,9 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
         const query=body.query
         if (typeof query!=='string' || !query.trim() || query.length>200 || !query.isWellFormed()) return fail(400,'需要简短的查找内容。')
         try {
-          const record=lessonRecord(memories,language,{query})
+          const record=await memories.lesson(language,{query})
           if (record.version!==version) return fail(409,'计划已变化。')
-          return json(res,200,learningClues(query,record,memories.current(revision).items))
+          return json(res,200,learningClues(query,record,(await memories.current(revision)).items))
         } catch(err) {
           return fail(err.status===409?409:400,'暂时无法核实这些资料。')
         }
@@ -207,7 +224,7 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
       if (planning) {
         if (!person) return fail(403,'请先进入个人档案。')
         try {
-          const previous=memories.plan(language)
+          const previous=await memories.plan(language)
           review=reviews.scope(person.id,previous.language)
           if (route==='/api/plan/read') return json(res,200,{...previous,review:review.status(previous.version)})
           if (route==='/api/plan/cancel') {
@@ -218,13 +235,13 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
           if (!useMemory) return fail(400,'请先开启教师记忆。')
           if (operation && previous.version===version+1 && [previous.plan,previous.study].some(
             item=>item?.operation===operation && item.fromVersion===version)) {
-            memories.current(revision)
+            await memories.current(revision)
             return json(res,200,{record:previous,replayed:true,phase})
           }
           if (previous.version!==version) return fail(409,'计划已更新，请重新打开。')
           if (route==='/api/plan/history') {
-            memories.current(revision)
-            const page=memories.history(language,{before:body.before})
+            await memories.current(revision)
+            const page=await memories.history(language,{before:body.before})
             if (page.version!==version) return fail(409,'学习记录已变化，请重新打开。')
             return json(res,200,page)
           }
@@ -234,7 +251,7 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
             return json(res,200,value)
           }
           if (route==='/api/plan/study') {
-            memories.current(revision)
+            await memories.current(revision)
             const {studyId:id,action}=body
             if (['accept','resume','hint','save'].includes(action) && (body.intent==='free' || limits.stopComparison))
               return fail(403,'这次不进行比较。')
@@ -242,32 +259,36 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
             if (action==='hint') return json(res,200,checks.hint(user,previous,body))
             if (action==='save') {
               const active={...body,intent:'learn',comparison:true}
-              return saved(checks.save(user,previous,active,check=>memories.changeStudy({...request,check})))
+              return saved(await checks.save(user,previous,active,check=>memories.changeStudy({...request,check})))
             }
             if (!['accept','pause','resume','discard'].includes(action)) return fail(400,'请重新打开比较。')
-            return saved(memories.changeStudy(request))
+            return saved(await memories.changeStudy(request))
           }
-          if (route==='/api/plan/forget') return saved(memories.forgetPlan({language,revision,version}))
+          if (route==='/api/plan/forget') return saved(await memories.forgetPlan({language,revision,version}))
           if (route==='/api/plan/retract' || route==='/api/plan/correct') {
             const correct=route==='/api/plan/correct'
             if (correct && typeof body.correction!=='string') return fail(400,'请写下你想更正的内容。')
-            return saved(memories.reviseEvidence({language,revision,version,id:body.evidenceId,
+            return saved(await memories.reviseEvidence({language,revision,version,id:body.evidenceId,
               ...correct && {correction:body.correction}}))
           }
           if (route==='/api/plan/save') {
             const plan=previous.brief===brief ? previous.plan : null
-            return saved(memories.writePlan({language,version,revision,brief,automatic,plan}))
+            return saved(await memories.writePlan({language,version,revision,brief,automatic,plan}))
           }
-          if (body.auto && !previous.automatic) return fail(409,'已关闭自动调整。')
           if (phase==='failed') {
-            reviews.finish(review.confirm(body),'failed')
+            reviews.finish(review.confirm(body,session),'failed')
             return json(res,200,{phase})
+          }
+          if (body.auto && !previous.automatic) {
+            const first=version===0 && body.background===true && body.auto===true &&
+              (phase==='finish' ? review.confirm(body,session).firstReview : body.firstReview===true)
+            if (!first) return fail(409,'已关闭自动调整。')
           }
           if (body.background===true) {
             if (body.auto!==true || !operation || body.intent!=='learn') return fail(400,'缺少课后整理授权。')
-            memories.current(revision)
+            await memories.current(revision)
             if (phase==='finish') {
-              job=review.confirm(body)
+              job=review.confirm(body,session)
             } else {
               if (!Array.isArray(body.messages) || !body.messages.some(m=>m?.role==='user' && m.text?.trim?.()))
                 return fail(400,'还没有可以整理的发言。')
@@ -289,21 +310,24 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
       if (!edge && !key) return fail(401,'请先在设置里连接 OpenAI。')
       try {
         const invoke = provider[route.slice('/api/'.length)]
-        const context = useMemory ? recall(memories.current(revision).items,body) : []
+        const context = useMemory ? recall((await memories.current(revision)).items,body) : []
         let prior,check
         if (followUp) {
-          check=checks.open(user,memories.plan(language),body)
+          check=checks.open(user,await memories.plan(language),body)
           prior={version,language,...check.target && {studyTarget:check.target}}
         } else if (person && useMemory && (['/api/plan','/api/chat','/api/live','/api/scenario'].includes(route) ||
             (route==='/api/transfer' && body.phase==='scene'))) {
-          const available=phase==='finish' ? memories.plan(language) : lessonRecord(memories,language,body)
+          const available=phase==='finish' ? await memories.plan(language) : await memories.lesson(language,{
+            intent:body.intent,goal:body.goal,messages:body.messages
+          })
           if (available.study && !body.studyId) body.comparison=false
           prior=scopeLesson(available,body)
         }
         if (planning && prior.version!==version) return fail(409,'计划已更新，请重新打开。')
-        function commitPlan(plan,unchanged) {
+        async function commitPlan(plan,unchanged) {
+          if (job) review.confirm(body,session,{committing:true})
           if (unchanged) {
-            const current=memories.plan(language)
+            const current=await memories.plan(language)
             if (current.version!==version) throw Object.assign(new Error('计划已更新。'),{status:409})
             return current
           }
@@ -316,7 +340,8 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
           const value=operation && plan ? {...plan,operation,fromVersion:version} : plan
           const studyChange=attached && {proposal:attached.proposal,trials:attached.trials,
             ...operation && !plan && {operation,fromVersion:version}}
-          const saved=memories.writePlan({language,revision,version,plan:value,brief:prior.brief,automatic:prior.automatic,
+          const saved=await memories.writePlan({language,revision,version,plan:value,brief:prior.brief,
+            automatic:prior.automatic || job?.firstReview===true,
             ...Array.isArray(related) && {connections:related},
             ...studyChange && {studyChange,...body.studyId && {studyId:body.studyId}}})
           checks.revoke({id:person.id,language})
@@ -332,7 +357,7 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
         }
         if (phase==='finish') {
           if (planning) {
-            const record=commitPlan(body.plan,body.unchanged)
+            const record=await commitPlan(body.plan,body.unchanged)
             reviews.finish(job,body.unchanged?'unchanged':'saved')
             return json(res,200,{phase,record})
           }
@@ -341,18 +366,18 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
         }
         const result = await invoke(check?.verified ? {...body,...check.verified} : body,key,abort.signal,
           followUp?[]:context,prior)
-        if (job) review.confirm(body)
+        if (job) review.confirm(body,session)
         if (abort.signal.aborted) return
         if (person) learners.resolve(session)
         // A change in another tab invalidates work already on the wire, too.
-        if (useMemory) memories.current(revision)
+        if (useMemory) await memories.current(revision)
         if (planning) {
-          const saved=commitPlan(result.plan,result.unchanged)
+          const saved=await commitPlan(result.plan,result.unchanged)
           reviews.finish(job,result.unchanged?'unchanged':'saved')
           if (res.destroyed) return
           return json(res,200,{record:saved,usage:result.usage})
         }
-        if (prior && memories.plan(language).version!==prior.version)
+        if (prior && (await memories.plan(language)).version!==prior.version)
           return fail(409,'计划在其他课堂更新了，请重新连接。')
         return json(res,200,check ? check.finish(result) : result)
       } catch (err) {
@@ -365,9 +390,10 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
       if (!res.destroyed && !res.headersSent) fail(500,'本机服务暂不可用，请检查钥匙串和启动窗口。')
     } finally {
       reviews.finish(job,'failed')
-      if (edge || (root && person)) memories.close()
+      if (memories!==local && root) await memories.close()
     }
   })
+  const drained=new Promise(resolve=>server.once('close',()=>resolve(files?.close())))
   server.on('close', local.close)
   server.on('close',checks.close)
   server.on('close', reviews.close)
@@ -377,7 +403,7 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
     server.listen(port, edge?.bind ?? '127.0.0.1', resolve)
   })
   const origin = 'http://127.0.0.1:' + server.address().port
-  return {server, origin, url:origin + '/#' + ticket}
+  return {server, origin, url:origin + '/#' + ticket, drained}
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

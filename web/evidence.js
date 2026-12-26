@@ -118,7 +118,7 @@ export function evidenceMessages({language='英语',messages}) {
     if (!message.contextOnly && current===target && !changeTo) {
       const matches=script.test(text)
       // Chinese can be used to explain a goal or correct the teacher in any class.
-      if (matches || (/\p{Script=Han}/u.test(text) && !scripts.ja.test(text))) allowed.push('self')
+      if (!message.rolePlay && (matches || (/\p{Script=Han}/u.test(text) && !scripts.ja.test(text)))) allowed.push('self')
       if (matches && !claim.test(text)) allowed.push('observed')
     }
     return {...message,allowed}

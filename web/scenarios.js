@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id)
 export function createScenes({prefs,ui,api,lesson,ready,busy,apply,receipt}) {
   const {button,esc,sheet}=ui
-  let request,selected,suggested,personal=false
+  let request,selected,suggested,source
   let painting,picture
   function clearImage() {
     painting?.abort()
@@ -62,13 +62,14 @@ export function createScenes({prefs,ui,api,lesson,ready,busy,apply,receipt}) {
     stop()
     clearImage()
     selected=null
-    personal=false
+    source=undefined
   }
   function stage(scene,own=false) {
     if (busy()) return ui.notice('结束当前对话后再换情境。')
+    stop()
     clearImage()
+    source=!scene ? undefined : lesson().memoryRevision===null ? 'private' : own ? 'own' : 'personal'
     selected=scene
-    personal=!!scene && !own
     apply()
   }
   function choose() {
@@ -108,9 +109,9 @@ export function createScenes({prefs,ui,api,lesson,ready,busy,apply,receipt}) {
     } finally { if (request===job) request=null }
   }
   return {
-    current:()=>selected,personal:()=>personal,stop,reset,stage,pictureAction,clearImage,
+    current:()=>selected,source:()=>source,stop,reset,stage,pictureAction,clearImage,
     actions:{
-      scene:choose,inventScene:invent,acceptScene:()=>stage(suggested),clearScene:()=>stage(null),paint,picturePrompt,
+      scene:choose,inventScene:invent,acceptScene:()=>suggested && stage(suggested),clearScene:()=>stage(null),paint,picturePrompt,
       ownScene:()=>{
         const situation=$('situation').value.trim()
         if (!situation) return $('situation').focus()
