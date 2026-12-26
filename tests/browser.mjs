@@ -177,6 +177,7 @@ try {
     if (silent) {
       data.microphone = 'silent MediaStreamTrackGenerator, no system devices'
       await context.addInitScript(()=>{
+        if (location.protocol==='about:') return
         navigator.mediaDevices.getUserMedia = async () => {
           const track = new MediaStreamTrackGenerator({kind:'audio'})
           const writer = track.writable.getWriter()
@@ -195,9 +196,15 @@ try {
     await peer.goto(classroom.origin+'/icons.js')
     page = await context.newPage()
     page.on('pageerror',e=>errors.push(e.message))
-    page.on('console',e=>{ if(e.type()==='error' && !e.text().includes('favicon') && !e.text().includes('503')) errors.push(e.text()) })
+    page.on('console',e=>{
+      if (e.type()!=='error' || e.text().includes('503')) return
+      const url=e.location().url
+      const resource=url?.startsWith('http://127.0.0.1:')?new URL(url).pathname:''
+      errors.push([resource,e.text()].filter(Boolean).join(' '))
+    })
     page.setDefaultTimeout(6500)
     await page.addInitScript(()=>{
+      if (location.protocol==='about:') return
       const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
       navigator.mediaDevices.getUserMedia = async constraints=>{
         const media = await capture(constraints)

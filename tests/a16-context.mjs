@@ -98,7 +98,7 @@ export async function sceneContinuity({page,provider,requests}) {
     assert(Number.isInteger(fresh.memoryRevision))
     assert(!JSON.stringify(requests.at(-1)).includes('pick it up'))
   } finally {
-    await page.goto(app.origin+'/icons.js').catch(()=>{})
+    await page.goto('about:blank').catch(()=>{})
     app.server.closeAllConnections()
     await new Promise(done=>app.server.close(done))
   }

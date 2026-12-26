@@ -16,6 +16,7 @@ import {createFiles} from './files.mjs'
 
 const assets = new Map([
   ['/', 'text/html; charset=utf-8'],
+  ['/favicon.svg', 'image/svg+xml'],
   ['/classroom.css', 'text/css; charset=utf-8'],
   ['/carriage.css', 'text/css; charset=utf-8'],
   ['/transfer.css', 'text/css; charset=utf-8'],
@@ -91,7 +92,8 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
     if (req.headers.host !== host) return fail(403,'请在本机打开课堂。')
     if (edge && !req.socket.authorized) return fail(403,'需要已配对的客户端。')
     if (edge) res.setHeader('X-Avela-Release',edge.release)
-    const route = req.url.split('?')[0]
+    const pathname = req.url.split('?')[0]
+    const route = pathname==='/favicon.ico' ? '/favicon.svg' : pathname
     const abort = new AbortController()
     let job,review
     res.on('close', () => { if (!res.writableFinished && !job) abort.abort() })

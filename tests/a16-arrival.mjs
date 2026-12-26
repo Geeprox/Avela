@@ -152,6 +152,7 @@ export async function arrivalClassroom({page,provider}) {
       {text:second,previous:titles.get(first)}])
   } finally {
     page.off('request',capture)
+    await page.goto('about:blank').catch(()=>{})
     app.server.closeAllConnections()
     await new Promise(done=>app.server.close(done))
   }

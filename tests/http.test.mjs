@@ -2,6 +2,25 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {launch} from '../server/app.mjs'
 
+test('课堂页签和浏览器默认图标请求共用一份本地图标',async t=>{
+  const {server,origin}=await launch({memoryFile:':memory:'})
+  t.after(()=>server.close())
+  const page=await fetch(origin)
+  const url=(await page.text()).match(/<link rel="icon"[^>]*href="([^"]+)"/)?.[1]
+  assert(url)
+  const link=new URL(url,origin)
+  assert.equal(link.origin,origin)
+  const icon=await fetch(link)
+  const fallback=await fetch(origin+'/favicon.ico')
+  for (const result of [icon,fallback]) {
+    assert.equal(result.status,200)
+    assert.equal(result.headers.get('content-type'),'image/svg+xml')
+  }
+  const svg=await icon.text()
+  assert.match(svg,/^<svg\b/)
+  assert.equal(await fallback.text(),svg)
+})
+
 test('only a locally launched tab can invoke the teacher; no keys or internal errors escape', async t => {
   const secret='test-key-only'
   let calls=0
