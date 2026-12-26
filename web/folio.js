@@ -87,14 +87,15 @@ export function createFolio({read,change}) {
     if(n<0 || n>=count) return
     index=n===count-1 ? null:n
     render()
+    change(true)
   }
   opener.addEventListener('click',()=>{
     opener.hidden=true
     scrollTop=$('content').scrollTop
     work.hidden=controls.hidden=false
     $('studio').classList.add('reading')
-    change(true)
     render()
+    change(true)
     title.focus({preventScroll:true})
   })
   $('putAway').addEventListener('click',returnToClass)
@@ -121,6 +122,7 @@ export function createFolio({read,change}) {
   return {
     close,
     open:()=>!work.hidden,
+    showingEarlier:()=>!work.hidden && prior<count-1,
     update(allowed) {
       if (!allowed) close()
       opener.hidden=!allowed || !work.hidden

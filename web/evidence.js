@@ -101,6 +101,18 @@ export function revisitBasis(plan) {
   if (matches?.length===1 && ['self','observed'].includes(matches[0].basis)) return matches[0]
 }
 
+export function voiceCue(value) {
+  if (!['available','hidden','unknown'].includes(value?.text) ||
+      !['signal','blocked','unknown'].includes(value?.audio) ||
+      value.overlap!==undefined && value.overlap!==true) return
+  return {text:value.text,audio:value.audio,...value.overlap && {overlap:true}}
+}
+
+export function observedCue(item) {
+  const p=item.provenance
+  if (item.basis==='observed' && p?.source==='voice' && !p.origin) return voiceCue(p.cue)
+}
+
 export function evidenceMessages({language='英语',messages}) {
   const label=language.trim().toLowerCase()
   const target=aliases.get(label) ?? label

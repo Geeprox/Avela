@@ -77,7 +77,10 @@ let allowText = false, currentPanel = '', popupTimer, tick
 const entries=()=>mode==='learn' ? thread.entries.slice(thread.start) : thread.entries
 const folio=createFolio({
   read:()=>({items:thread.entries.slice(thread.start),heading:$('line').textContent,why:$('translation').textContent}),
-  change:()=>renderBackdrop()
+  change:()=>{
+    renderBackdrop()
+    observePrompt()
+  }
 })
 
 async function api(path, body = {}, signal) {
@@ -328,6 +331,15 @@ function transcript(items) {
   ).join('')
 }
 
+function observePrompt() {
+  if (voice?.phase!=='active' || !voice.withHistory || !voice.teaching) return
+  const obscured=document.hidden || $('sheet').open || folio.showingEarlier()
+  const text=$('line').hidden ? 'hidden' : obscured ? 'unknown' : 'available'
+  thread.present({text,audio:voice.blocked?'blocked':undefined})
+}
+document.addEventListener('visibilitychange',observePrompt)
+$('sheet').addEventListener('close',observePrompt)
+
 function renderContent(forceBottom=true) {
   const scene = artwork[audioScene()], items = entries(), latest = items.at(-1)
   const holder = $('content')
@@ -385,6 +397,7 @@ function renderContent(forceBottom=true) {
     $('utility').dataset.source = tools
   }
   folio.update(!preview && !hide && (!!latest || mode==='home' && !pending && !voice))
+  observePrompt()
   if (follow) holder.scrollTop = holder.scrollHeight
 }
 let renderedPast = ''
@@ -670,7 +683,10 @@ function handleVoice(call,event) {
   } else {
     if (event.type === 'speaking') call[event.role] = event.active
     if (event.type === 'busy') call.busy = event.value
-    if (event.type === 'blocked') call.blocked = event.value
+    if (event.type === 'blocked') {
+      call.blocked = event.value
+      observePrompt()
+    }
     activity()
   }
 }
@@ -697,6 +713,7 @@ function start() {
       if (voice!==call) return
       call.output=output
       call.input=input
+      if (output>0 && call.teaching && call.withHistory) thread.present({audio:'signal'})
       sound()
     },
     exchange:(sdp,signal) => api('live',{...params,sdp},signal),

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {createProvider} from '../server/provider.mjs'
 import {adjustPractice,planReply} from './a15-service.mjs'
+import {listeningCue} from './a17-paired.mjs'
 import {answerTo,inClassNote,other as newQuestion,sameLesson} from './a14-lesson.mjs'
 import {moment,note,reactions,responseToHint,suggestion} from './a13-cases.mjs'
 
@@ -135,4 +136,5 @@ export async function exercise({post,invoke,who,other,restore}) {
   }
   await sameLesson({scope,service,route,reopen,otherUser:other,input})
   await adjustPractice({scope,service,route,reopen,input})
+  await listeningCue({scope,service,route,reopen,input,other,reply:words[0]})
 }

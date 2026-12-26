@@ -1,5 +1,5 @@
 import {randomUUID,createHash} from 'node:crypto'
-import {evidenceMessages,revisitBasis} from '../web/evidence.js'
+import {evidenceMessages,observedCue,revisitBasis} from '../web/evidence.js'
 
 const sceneFields = {title:48,place:72,role:160,situation:360}
 const planFields = {destination:360,assessment:500,focus:300,method:500,adjustment:400,next:320}
@@ -76,11 +76,16 @@ const adjustAdvice='长期方向仍合适，眼下想换个练法时，可选 ad
 const linkAdvice=`普通交谈中，同一项交际能力又有了可核对的表现，值得一起看时可以用 connections 关联，也可以留空。currentRef 引用此次 profile 中本人遇到新机会时的 observed。earlierRef 可引用 previous.profile、previous.history 的旧 observed，也可引用此次 profile 中本人更早的 observed。同课时核对中间的教师回应和实际帮助，不跨缺失片段。前一次可以是跟读，后一次只跟读、没有表达机会、转写有误、被打断或意图无关时跳过。每条新表现最多关联一条较早的依据。sameLesson 表示同一堂课，不能据此推断隔日仍能做到。
 material 记录相对以前的材料是否变化，changed 表示换了材料，repeated 表示重复，未知用 unsure。outcome 只描述这次的交际目的，达成用 met，有机会但未达成用 notYet，表现不明用 unclear。结合搭档、媒介、提示、练习负担和反例考虑给什么帮助。换材料不保证首次接触，提示后成功或跟读不能说明独立掌握。记录的时间差不等于实际练习间隔，不凭间隔推断遗忘。无需为取证安排测验、做教学实验或改课。`
 
-function publicFinding({provenance,basis,skill,finding,support,evidence,probe,context,help,reliability}) {
-  const item={basis,skill,finding,support,evidence,probe,context,help,reliability}
-  if (!provenance) return item
-  const {source,at}=provenance
-  return {...item,provenance:{source,at,...provenance.origin==='correction' && {origin:'correction'}}}
+function publicSource(item) {
+  const {source,at,origin}=item.provenance
+  const cue=observedCue(item)
+  return {source,at,...cue && {cue},...origin==='correction' && {origin}}
+}
+
+function publicFinding(item) {
+  const {basis,skill,finding,support,evidence,probe,context,help,reliability}=item
+  return {basis,skill,finding,support,evidence,probe,context,help,reliability,
+    ...item.provenance && {provenance:publicSource(item)}}
 }
 
 function validSource(p) {
@@ -104,8 +109,9 @@ function pairs(prior) {
     materials.includes(pair.material) && outcomes.includes(pair.outcome))
 }
 
-function observedSummary({finding,support,context,help,reliability,provenance:{source,at}}) {
-  return {finding,support,context,help,reliability,provenance:{source,at}}
+function observedSummary(item) {
+  const {finding,support,context,help,reliability}=item
+  return {finding,support,context,help,reliability,provenance:publicSource(item)}
 }
 
 function connectionSummary({before,after,material,outcome,candidate,sameLesson}) {
@@ -162,9 +168,9 @@ function pastEvidence(prior,links,cite) {
 function material(lesson,prior,mode) {
   const now=new Date().toISOString()
   const sources=new Map()
-  function cite(ref,allowed,{source='manual',at=now,id=randomUUID(),origin,support,original,uncertainHelp}={}) {
+  function cite(ref,allowed,{source='manual',at=now,id=randomUUID(),origin,support,original,uncertainHelp,cue}={}) {
     const provenance={source,at,id,...origin && {origin}}
-    sources.set(ref,{allowed,provenance,support,original,uncertainHelp})
+    sources.set(ref,{allowed,provenance,support,original,uncertainHelp,cue})
     return {ref,allowed}
   }
   if (prior?.brief) cite('brief',['self'])
@@ -172,7 +178,7 @@ function material(lesson,prior,mode) {
   const messages=evidenceMessages(lesson).map(({turnId,...message},i)=>{
     if (!message.allowed?.length) return message
     const ref=cite('message:'+(message.index??i),message.allowed,
-      {source:message.voice?'voice':'text',id:turnId,uncertainHelp:message.possibleRepeat || message.gapBefore})
+      {source:message.voice?'voice':'text',id:turnId,cue:message.cue,uncertainHelp:message.possibleRepeat || message.gapBefore})
     return {...message,...ref}
   })
   const memories=lesson.memories.map(({id,...item},i)=>{
@@ -255,7 +261,9 @@ function readObservation(item,sources) {
       if (item[key]===undefined || item[key]==='') continue
       detail[key]=clean(item,{[key]:conditions[key]})[key]
     }
-    return {...detail,basis,provenance:source.provenance,...(basis==='observed'?{support}:{})}
+    const provenance={...source.provenance}
+    if (basis==='observed' && source.cue) provenance.cue=source.cue
+    return {...detail,basis,provenance,...(basis==='observed'?{support}:{})}
   }
   if (basis==='unknown' && ref==='') return {...detail,basis,evidence:''}
   if (basis==='hypothesis' && (ref==='' || source)) return {...detail,basis}
@@ -484,8 +492,8 @@ function studySummary(study,budget) {
     const {source,method,reflection,effort}=trial
     if (!methods.includes(method) || source?.basis!=='observed' || source.provenance?.id!==trial.sourceId) continue
     const {finding,skill,support,help,context,reliability}=source
-    const {at,source:medium}=source.provenance
-    bySource.set(trial.sourceId,{method,at,medium,skill,context,finding,support,help,reliability,effort,
+    const {at,source:medium,cue}=publicSource(source)
+    bySource.set(trial.sourceId,{method,at,medium,...cue && {cue},skill,context,finding,support,help,reliability,effort,
       ...reflection?.basis==='self' && {reflection:reflection.finding},checks:[]})
   }
   for (const row of study.checks) {

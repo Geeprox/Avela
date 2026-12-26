@@ -1,7 +1,8 @@
-import {evidenceMessages,markRepeats,switchLanguage} from './evidence.js'
+import {evidenceMessages,switchLanguage} from './evidence.js'
 
 const encoder=new TextEncoder()
 const gapCost=encoder.encode(',"gapBefore":true').length
+const hasWords=/[\p{L}\p{N}]/u
 
 // Keep original entries and chronology. Byte accounting includes the JSON array.
 export function sampleMessages(messages,{maxItems=128,maxBytes=Infinity,maxChars=Infinity,markGaps=false}={}) {
@@ -71,13 +72,29 @@ export function sampleMessages(messages,{maxItems=128,maxBytes=Infinity,maxChars
   for (const index of [...selected].sort((a,b)=>a-b)) {
     const message=messages[index]
     const gap=markGaps && index>0 && !selected.has(index-1) && !message.gapBefore
-    result.push(gap ? {...message,gapBefore:true} : message)
+    if (gap) {
+      const {cue,...rest}=message
+      result.push({...rest,gapBefore:true})
+    } else result.push(message)
   }
   return result
 }
 
 export function sampleWithGaps(messages,options) {
   return sampleMessages(messages,{...options,markGaps:true})
+}
+
+const textPriority=['available','unknown','hidden']
+const audioPriority=['blocked','signal','unknown']
+
+class PromptPresentation {
+  text
+  audio='unknown'
+
+  observe({text,audio}) {
+    this.text=textPriority.find(value=>value===text || value===this.text)
+    this.audio=audioPriority.find(value=>value===audio || value===this.audio)
+  }
 }
 
 // Voice fragments are timeline intervals, not evidence of completed turns.
@@ -94,6 +111,8 @@ export class Thread {
   #limits = restrictions([])
   #turns = new WeakMap()
   #owners = new WeakMap()
+  #presentation = new WeakMap()
+  #cues = new WeakMap()
 
   limits() {
     // A cancelled send can return the text to the draft. Keep its veto.
@@ -106,6 +125,37 @@ export class Thread {
     this.spokenLanguage = language
     this.fragments = []
     this.boundary = this.entries.length
+  }
+
+  present(observation) {
+    const item=this.fragments?.at(-1)
+    const latest=this.entries.at(-1)
+    if (item?.role!=='assistant' || !latest?.voice || latest.role!=='assistant' ||
+        !hasWords.test(latest.text)) return
+    const seen=this.#presentation.get(item) || new PromptPresentation()
+    seen.observe(observation)
+    this.#presentation.set(item,seen)
+  }
+
+  #cueBefore(index,prompt) {
+    const reply=this.fragments[index]
+    if (!reply.timed || reply.late || prompt?.role!=='assistant' || !prompt.voice ||
+        !hasWords.test(prompt.text) || prompt.rolePlay!==reply.rolePlay || prompt.language!==this.spokenLanguage) return
+    const cue=new PromptPresentation()
+    let observed=false,overlap=false
+    for (let i=index-1;i>=0;i--) {
+      const piece=this.fragments[i]
+      if (piece.role!=='assistant' || piece.rolePlay!==reply.rolePlay) break
+      if (!piece.timed || piece.late) return
+      if (piece.end>reply.start && piece.start<reply.end) overlap=true
+      const seen=this.#presentation.get(piece)
+      if (seen) {
+        observed=true
+        cue.observe(seen)
+      }
+      if (!seen?.text && hasWords.test(piece.delta)) cue.observe({text:'unknown'})
+    }
+    if (observed) return {...cue,...overlap && {overlap:true}}
   }
 
   setRolePlay(active) {
@@ -127,6 +177,7 @@ export class Thread {
     this.fragments = null
     this.setRolePlay(false)
     this.#turns = new WeakMap()
+    this.#cues = new WeakMap()
   }
 
   fragment({role, delta, start_ms, end_ms}) {
@@ -134,22 +185,28 @@ export class Thread {
     const previous = this.fragments.at(-1)?.end ?? 0
     const start = Number.isFinite(start_ms) ? start_ms : previous
     const end = Number.isFinite(end_ms) ? end_ms : start
-    this.fragments.push({role, delta, start, end})
-    const late = start < (this.fragments.at(-2)?.start ?? 0)
+    const late = start < (this.fragments.at(-1)?.start ?? 0)
+    const timed=Number.isFinite(start_ms) && start_ms>=0 && Number.isFinite(end_ms) && end_ms>start_ms
+    this.fragments.push({role,delta,start,end,timed,late,rolePlay:this.rolePlay})
     if (late) {
       this.fragments.sort((a,b) => a.start - b.start)
       this.entries.length = this.boundary
     }
     const redrawn = late && new Map()
-    for (const item of late ? this.fragments : [this.fragments.at(-1)]) {
+    for (let i=late?0:this.fragments.length-1;i<this.fragments.length;i++) {
+      const item=this.fragments[i]
       const last = this.entries.at(-1)
       // A pause of 1.5 s starts a new subtitle paragraph for readability only.
-      if (this.entries.length > this.boundary && last.role === item.role && item.start - last.end < 1500) {
+      if (this.entries.length > this.boundary && last.role === item.role && last.rolePlay===item.rolePlay && item.start - last.end < 1500) {
         last.text += item.delta
         last.end = item.end
       } else {
         this.entries.push({role:item.role, text:item.delta, start:item.start, end:item.end, voice:true, language:this.spokenLanguage,
-          ...this.rolePlay && {rolePlay:this.rolePlay}})
+          ...item.rolePlay && {rolePlay:item.rolePlay}})
+        if (item.role==='user' && i>0 && this.fragments[i-1].role==='assistant') {
+          const cue=this.#cueBefore(i,last)
+          if (cue) this.#cues.set(this.entries.at(-1),cue)
+        }
       }
       if (item.role==='user') this.#carryTurn(item,this.entries.at(-1),redrawn)
     }
@@ -179,13 +236,13 @@ export class Thread {
     }
     // Check language switches and repeats before omitting or splitting anything.
     const eligible=this.entries.slice(start).filter(entry=>entry.text.trim())
-    const marked=reflection ? evidenceMessages({language,messages:eligible}) :
-      intent==='learn' ? markRepeats(eligible) : eligible
-    const limits=reflection && identify && this.limits()
-    const canIdentify=limits && !limits.privateSession && !limits.noAssessment
+    const marked=reflection || intent==='learn' ? evidenceMessages({language,messages:eligible}) : eligible
+    const limits=(intent==='learn' || reflection && identify) && this.limits()
+    const eligibleLesson=limits && !limits.privateSession && !limits.noAssessment
     const messages=[]
     for (const [index,{role,text,voice,allowed,possibleRepeat}] of marked.entries()) {
       const entry=eligible[index]
+      const contextOnly=allowed?.length===0 || text.length>12000 || this.#turns.get(entry)===null
       for (let i=0;i<text.length;) {
         let end=Math.min(i+12000,text.length)
         if (/[\uD800-\uDBFF]/.test(text[end-1]) && end<text.length) end--
@@ -193,12 +250,15 @@ export class Thread {
         if (reflection || intent || voice) message.voice=!!voice
         if (entry.rolePlay) message.rolePlay=entry.rolePlay
         if (reflection) {
-          if (allowed?.length===0 || text.length>12000 || this.#turns.get(entry)===null) message.contextOnly=true
-          if (role==='user' && canIdentify && !message.contextOnly) {
+          if (contextOnly) message.contextOnly=true
+          if (role==='user' && identify && eligibleLesson && !message.contextOnly) {
             if (!this.#turns.has(entry)) this.#turns.set(entry,crypto.randomUUID())
             message.turnId=this.#turns.get(entry)
           }
         }
+        const cue=this.#cues.get(entry)
+        if (cue && intent==='learn' && eligibleLesson && index>0 && language===entry.language &&
+            !contextOnly && hasWords.test(text)) message.cue={...cue}
         if (possibleRepeat) message.possibleRepeat=true
         if (message.text.trim()) messages.push(message)
         i=end

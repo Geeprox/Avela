@@ -2,6 +2,7 @@ import {mkdirSync, statSync} from 'node:fs'
 import {dirname} from 'node:path'
 import {createMemory, emptyPlan} from './memory.mjs'
 import {guidance} from './planning.mjs'
+import {cueLabels} from './history.mjs'
 
 // A classroom can run without a writable library. Only an explicit save creates it.
 export function library(file) {
@@ -102,10 +103,11 @@ export function learningClues(query, record, items) {
   const advice=guidance(record)
   const findings=[...(advice?.profile||[]),...(advice?.history||[])]
   const terms=words(query.toLowerCase())
+  const labels=cueLabels(query)
   const ranked=[]
   for (const clue of [...(advice?.connections||[]),...memories,...findings]) {
     const parts=clue.before?[clue.before,clue.after]:[clue]
-    const content=parts.flatMap(x=>[x.text,x.next,x.skill,x.finding,x.evidence,x.probe,x.help,x.context]).filter(Boolean).join(' ').toLowerCase()
+    const content=parts.flatMap(x=>[x.text,x.next,x.skill,x.finding,x.evidence,x.probe,x.help,x.context,labels(x)]).filter(Boolean).join(' ').toLowerCase()
     let matches=0
     for (const token of words(content)) if (terms.has(token)) matches++
     if (matches) ranked.push({clue,matches})

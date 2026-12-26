@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
-import {revisitBasis} from '../web/evidence.js'
+import {observedCue,revisitBasis,voiceCue} from '../web/evidence.js'
 
 const words=new Intl.Segmenter('zh',{granularity:'word'})
 const supportTypes=['independent','unknown','prompted','imitated']
@@ -19,6 +19,8 @@ function factOf(item,{forHistory=true}={}) {
   if ((basis==='observed' || evidence!=='') && !short(evidence,260)) return
   const {source,id,at}=p
   const fact={basis,skill,finding,evidence,provenance:{id,source,at}}
+  const cue=observedCue(item)
+  if (cue) fact.provenance.cue=cue
   if (p.origin==='memory' || manual && p.origin==='correction') fact.provenance.origin=p.origin
   if (basis==='observed') fact.support=supportTypes.includes(item.support)?item.support:'unknown'
   for (const name of ['context','help','reliability']) {
@@ -53,8 +55,32 @@ function observed(item) {
     ['text','voice'].includes(item.provenance.source)
 }
 
+export function cueLabels(query) {
+  const captions=/字幕|文字|\b(?:captions?|subtitles?)\b/i.test(query)
+  const sound=/声音|播放|\b(?:audio|playback)\b/i.test(query)
+  const timing=/重叠|overlap/i.test(query)
+  if (!captions && !sound && !timing) return ()=>''
+  return item=>{
+    const cue=item.provenance?.source==='voice' && voiceCue(item.provenance.cue)
+    if (!cue) return ''
+    return [
+      captions && cue.text==='available' && '有字幕 文字曾显示 caption captions on subtitle subtitles available',
+      captions && cue.text==='hidden' && '字幕关闭 没开字幕 无字幕 caption captions off subtitle subtitles hidden',
+      sound && cue.audio==='blocked' && '声音播放受阻 audio playback blocked',
+      sound && cue.audio==='signal' && '播放信号 audio signal',
+      timing && cue.overlap && '发言重叠 overlap'
+    ].filter(Boolean).join(' ')
+  }
+}
+
+function textCondition(item) {
+  const text=observedCue(item)?.text
+  if (text && text!=='unknown') return text
+}
+
 function select(rows,query,limit,findPair,plan) {
   const terms=keywords(query)
+  const labels=cueLabels(query)
   const current=new Set(plan?.profile?.map(item=>item.provenance?.id))
   const groups=(plan?.insights||[]).map(({supports,counterexamples})=>({
     contrast:counterexamples.length>0,
@@ -73,15 +99,17 @@ function select(rows,query,limit,findPair,plan) {
     if (pending.delete(row.id) && observed(item)) linked.set(row.id,row)
     if (!correction && item.provenance.origin==='correction') correction=row
     if (!pending.size && !terms.length && correction && latest.length>=limit && (!findPair || pair)) break
-    const content=[item.skill,item.finding,item.context,item.help,item.evidence].join(' ').toLowerCase()
+    const content=[item.skill,item.finding,item.context,item.help,item.evidence,labels(item)].join(' ').toLowerCase()
     for (const word of terms) if (content.includes(word)) row.score++
     if (findPair && observed(item) && item.support!=='unknown') {
       const key=item.skill.trim().normalize()
       const after=skills.get(key)
+      const text=textCondition(item)
       if (!after) {
         if (skills.size<128 || row.score && skills.size<256)
-          skills.set(key,{id:row.id,support:item.support,score:row.score,at:row.at})
-      } else if (after.at>row.at && after.support!==item.support && !after.paired) {
+          skills.set(key,{id:row.id,support:item.support,text,score:row.score,at:row.at})
+      } else if (after.at>row.at && !after.paired &&
+          (after.support!==item.support || after.text && text && after.text!==text)) {
         after.paired=true
         const score=after.score+row.score
         if (!pair || score>pair.score || score===pair.score && after.at>pair.at)

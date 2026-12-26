@@ -17,6 +17,7 @@ import {switchToVoice} from './a13-browser.mjs'
 import {seascape} from './a15-stage.mjs'
 import {sceneContinuity} from './a16-context.mjs'
 import {arrivalClassroom} from './a16-arrival.mjs'
+import {listeningClassroom} from './a17-listening.mjs'
 
 const home = os.homedir(), root = fs.realpathSync(fileURLToPath(new URL('..',import.meta.url)))
 const hash = createHash('sha256').update(root).digest('hex').slice(0,12)
@@ -29,7 +30,8 @@ const parent = runner ? path.join(runner,'avela-'+hash) :
 fs.mkdirSync(parent,{recursive:true})
 const dir = fs.mkdtempSync(path.join(parent,'classroom-'))
 const lock = path.join(dir,'active.lock')
-const arrivalOnly=process.argv.includes('--arrival-only')
+const listeningOnly=process.argv.includes('--listening-only')
+const arrivalOnly=listeningOnly || process.argv.includes('--arrival-only')
 const data = {root,tool:'Playwright Chromium '+platform,purpose:'Classroom arrival, continuity, consent, correction and WebRTC',
   reproduce:'node tests/browser.mjs '+process.argv.slice(2).join(' '),created:new Date().toISOString(),status:'running',
   retain:'manifest only; release screenshots in docs',artifacts:'ephemeral Chromium profile, synthetic teacher-fixture.sqlite removed after server close'}
@@ -175,7 +177,7 @@ try {
     const context = await browser.newContext({reducedMotion:'reduce', permissions:['microphone']})
     // 当系统音频设备不可用时，两端仅传递静音帧，仍由浏览器完成 WebRTC 协商与解码。
     if (silent) {
-      data.microphone = 'silent MediaStreamTrackGenerator, no system devices'
+      data.microphone = 'Silent learner track, isolated teacher test signal, no system devices'
       await context.addInitScript(()=>{
         if (location.protocol==='about:') return
         navigator.mediaDevices.getUserMedia = async () => {
@@ -183,8 +185,10 @@ try {
           const writer = track.writable.getWriter()
           const timer = setInterval(async()=>{
             if(track.readyState==='ended') {clearInterval(timer);return}
+            const data=new Float32Array(960)
+            if (window.testTeacherSignal) for (let i=0;i<data.length;i++) data[i]=(Math.random()-.5)*.4
             const packet = new AudioData({format:'f32',sampleRate:48000,numberOfFrames:960,numberOfChannels:1,
-              timestamp:Math.round(performance.now()*1000),data:new Float32Array(960)})
+              timestamp:Math.round(performance.now()*1000),data})
             try {await writer.write(packet)} catch {clearInterval(timer)} finally {packet.close()}
           },20)
           return new MediaStream([track])
@@ -215,6 +219,8 @@ try {
     const act = (a,scope='')=>page.locator(scope+' [data-act="'+a+'"]:visible').first().click()
     const close = ()=>page.keyboard.press('Escape')
     async function meet() {
+      data.listening=await listeningClassroom({page,peer,provider,requests,silent})
+      if (listeningOnly) return
       await sceneContinuity({page,provider,requests})
       data.context='Class and disclosure preferences retained across role play, voice and text. New class isolated.'
       await arrivalClassroom({page,provider})
@@ -390,7 +396,7 @@ try {
   }
   assert.deepEqual(errors,[])
   data.status = 'passed'
-  data.checks = arrivalOnly ? 'context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, voice-text handoff, notes, receipt, restart'
+  data.checks = listeningOnly ? 'listening conditions through next lesson' : arrivalOnly ? 'listening, context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, voice-text handoff, notes, receipt, restart'
 } catch (err) {
   data.status = 'failed'
   if (!browser) console.error(err.stack?.split('\n').filter(s=>s.includes('[err]')).slice(-6).map(s=>s.slice(0,280)))

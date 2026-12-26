@@ -3,7 +3,7 @@ import {guidance,isTurnId,request} from './planning.mjs'
 import { readFileSync } from 'node:fs'
 import { reflectionRequest, readProposals } from './reflection.mjs'
 import { sampleWithGaps } from '../web/thread.js'
-import { markRepeats, switchLanguage } from '../web/evidence.js'
+import { markRepeats, switchLanguage, voiceCue } from '../web/evidence.js'
 
 // Old clients may still send an artwork key. A picture never selects a lesson.
 const legacyArt = new Set(['harbour','train','bookshop','airport'])
@@ -52,6 +52,11 @@ function rolePlay(id) {
   return id
 }
 
+function followsVoice(message,previous) {
+  return message.role==='user' && message.voice===true && previous?.role==='assistant' &&
+    previous.voice===true && previous.rolePlay===message.rolePlay && !message.gapBefore && !message.contextOnly
+}
+
 function context(body, memories, live=false) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw error(400, '课堂请求格式有误。')
   const { language = '英语', goal = '', scene = 'free', messages = [] } = body
@@ -77,7 +82,13 @@ function context(body, memories, live=false) {
       throw error(400, '对话中有无法读取的发言。')
     if (message.text.length > 12000) throw error(400, '单条发言过长，请拆成几段。')
     if (message.voice !== undefined && typeof message.voice !== 'boolean') throw error(400, '发言来源有误。')
+    let cue
+    if (message.cue!==undefined && intent==='learn' && body.memoryRevision!==null && followsVoice(message,messages[index-1])) {
+      cue=voiceCue(message.cue)
+      if (!cue) throw error(400,'提示的呈现信息无效。')
+    }
     return { index, role:message.role, text:message.text, voice:message.voice, rolePlay:rolePlay(message.rolePlay),
+      ...cue && {cue},
       ...message.gapBefore===true && {gapBefore:true},
       ...message.contextOnly===true && {contextOnly:true},
       ...message.possibleRepeat===true && {possibleRepeat:true} }
@@ -102,15 +113,16 @@ function turn({role,text,gapBefore},omitted=false) {
 }
 
 function sources(messages) {
-  const typed=[],transcribed=[],plays={}
+  const typed=[],transcribed=[],plays={},cues={}
   for (const [i,m] of messages.entries()) {
     if (m.voice===true) transcribed.push(i+1)
     if (m.voice===false) typed.push(i+1)
     if (m.rolePlay) (plays[m.rolePlay]??=[]).push(i+1)
+    if (m.cue && followsVoice(m,messages[i-1])) cues[i+1]=m.cue
   }
   if (!typed.length && !transcribed.length && !Object.keys(plays).length) return ''
   return '\n课堂资料之后的发言从 1 开始编号。typed 为文字，transcribed 为语音转写，未标记的来源未知。转写不能证明原声播放、字幕可见或对方听清。plays 按情境编号列出当时的发言。与当前 rolePlay 不同的情境已经退出，仍可接着讨论原话。尊重最新意愿，台词不代表本人经历。\n'+
-    JSON.stringify({typed,transcribed,plays})
+    JSON.stringify({typed,transcribed,plays,...Object.keys(cues).length && {cues}})
 }
 
 function tailWithinJsonBytes(text,budget) {
@@ -234,13 +246,13 @@ function teachingInput({messages, memories, ...settings}, live = false, prior) {
   }
   const patterns=new Set(),cited=new Set()
   const factKey=item=>JSON.stringify([item.basis??'observed',item.skill,item.finding,item.evidence,item.support,
-    item.help,item.context,item.reliability,item.provenance?.source,item.provenance?.at])
+    item.help,item.context,item.reliability,item.provenance?.source,item.provenance?.at,item.provenance?.cue])
   function append(key,item) {
     const rows=settings.longTerm?.[key] || []
     if (!item || item===settings.longTerm?.correction || rows.includes(item)) return
     if (item.basis && cited.has(factKey(item))) return
     if (key==='history' && item.basis==='observed') {
-      const pattern=JSON.stringify([item.skill,item.finding,item.support,item.help,item.reliability,item.provenance?.source])
+      const pattern=JSON.stringify([item.skill,item.finding,item.support,item.help,item.reliability,item.provenance?.source,item.provenance?.cue])
       if (patterns.has(pattern)) return
       patterns.add(pattern)
     }

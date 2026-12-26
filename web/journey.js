@@ -1,4 +1,4 @@
-import {revisitBasis} from './evidence.js'
+import {observedCue,revisitBasis} from './evidence.js'
 
 const sources = {
   observed:'课堂表现',
@@ -98,10 +98,17 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
 
   function evidence(item) {
     const source=item.provenance
+    const cue=observedCue(item)
+    const before=cue && [
+      cue.text==='available' && '文字曾显示',
+      cue.text==='hidden' && '字幕关闭',
+      cue.audio==='blocked' && '声音播放受阻',
+      cue.overlap && '发言可能重叠'
+    ].filter(Boolean).join(' · ')
     const actions=reading || !source?.id ? '' : journalSource(source) ?
       button('journal','管理教师记忆','j-switch','book') :
       button('editEvidence','更正','j-switch','edit',source.id)+button('retract','撤回依据','j-switch','',source.id)
-    return detail('情境',item.context)+detail('依据',item.evidence)+detail('帮助',item.help)+
+    return detail('情境',item.context)+detail('接话前',before)+detail('依据',item.evidence)+detail('帮助',item.help)+
       detail('限制',item.reliability)+detail('再试试',item.probe)+
       (actions?'<div class="j-edit">'+actions+'</div>':'')
   }
