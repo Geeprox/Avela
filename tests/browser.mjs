@@ -21,7 +21,11 @@ import {arrivalClassroom} from './a16-arrival.mjs'
 const home = os.homedir(), root = fs.realpathSync(fileURLToPath(new URL('..',import.meta.url)))
 const hash = createHash('sha256').update(root).digest('hex').slice(0,12)
 const platform=process.platform==='darwin'?'macos':process.platform
-const parent = path.join(home,'Library/Caches/CodexBuilds.noindex',path.basename(root)+'-'+hash,'playwright-'+platform,'check')
+// Full Chrome creates a Unix socket below TMPDIR. Keep its path short on
+// disposable Linux runners, while retaining a distinct locked test directory.
+const runner=platform==='linux' && process.env.GITHUB_ACTIONS==='true' && process.env.RUNNER_TEMP
+const parent = runner ? path.join(runner,'avela-'+hash) :
+  path.join(home,'Library/Caches/CodexBuilds.noindex',path.basename(root)+'-'+hash,'playwright-'+platform,'check')
 fs.mkdirSync(parent,{recursive:true})
 const dir = fs.mkdtempSync(path.join(parent,'classroom-'))
 const lock = path.join(dir,'active.lock')
@@ -382,6 +386,7 @@ try {
   data.checks = arrivalOnly ? 'context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, voice-text handoff, notes, receipt, restart'
 } catch (err) {
   data.status = 'failed'
+  if (!browser) console.error(err.stack?.split('\n').filter(s=>s.includes('[err]')).slice(-6).map(s=>s.slice(0,280)))
   console.error(err.stack?.slice(0,820),errors.slice(0,3))
   if(page) console.error(await page.locator('#sample').evaluate(el=>[el.readyState,el.currentTime,el.paused,el.error?.code]).catch(()=>null))
   if(page) console.error((await page.locator('body').innerText({timeout:1000}).catch(()=>'' )).slice(-350))
