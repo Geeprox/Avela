@@ -19,3 +19,16 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm test
+      - name: Verify the first lesson and reload in Chrome
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PLAYWRIGHT_PATH: playwright-core
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          test -x "$CHROMIUM_PATH"
+          archive="$RUNNER_TEMP/playwright-core-1.66.1.tgz"
+          curl -fsS --proto '=https' --max-time 60 https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz -o "$archive"
+          test "$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)" = 'lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=='
+          npm install --offline --ignore-scripts --no-save --no-package-lock --no-audit --no-fund "$archive"
+          npm run test:browser -- --arrival-only --silent-device

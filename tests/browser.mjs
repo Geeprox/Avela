@@ -20,12 +20,13 @@ import {arrivalClassroom} from './a16-arrival.mjs'
 
 const home = os.homedir(), root = fs.realpathSync(fileURLToPath(new URL('..',import.meta.url)))
 const hash = createHash('sha256').update(root).digest('hex').slice(0,12)
-const parent = path.join(home,'Library/Caches/CodexBuilds.noindex',path.basename(root)+'-'+hash,'playwright-macos/check')
+const platform=process.platform==='darwin'?'macos':process.platform
+const parent = path.join(home,'Library/Caches/CodexBuilds.noindex',path.basename(root)+'-'+hash,'playwright-'+platform,'check')
 fs.mkdirSync(parent,{recursive:true})
 const dir = fs.mkdtempSync(path.join(parent,'classroom-'))
 const lock = path.join(dir,'active.lock')
 const arrivalOnly=process.argv.includes('--arrival-only')
-const data = {root,tool:'Playwright Chromium macOS',purpose:'Classroom arrival, continuity, consent, correction and WebRTC',
+const data = {root,tool:'Playwright Chromium '+platform,purpose:'Classroom arrival, continuity, consent, correction and WebRTC',
   reproduce:'node tests/browser.mjs '+process.argv.slice(2).join(' '),created:new Date().toISOString(),status:'running',
   retain:'manifest only; release screenshots in docs',artifacts:'ephemeral Chromium profile, synthetic teacher-fixture.sqlite removed after server close'}
 const record = () => fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(data,null,2))

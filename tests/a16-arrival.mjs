@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import {launch} from '../server/app.mjs'
 
+// Returning home can start another read. Only the new document's request
+// proves what the learner gets after reloading.
+export async function reloadPlan(page,origin) {
+  const next=page.waitForEvent('framenavigated',frame=>frame===page.mainFrame())
+    .then(()=>page.waitForRequest(origin+'/api/plan/read'))
+  const [request]=await Promise.all([next,page.reload()])
+  const response=await request.response()
+  assert.equal(response?.status(),200)
+  await page.locator('#studio[data-plan=loaded]').waitFor()
+  return response.json()
+}
+
 async function hold(page,url,exercise) {
   const gate=Promise.withResolvers()
   const pending=[]
@@ -47,12 +59,7 @@ export async function arrivalClassroom({page,provider}) {
     await page.getByLabel('学习者 · '+name).waitFor()
     await loaded()
   }
-  const reopen=async()=>{
-    const [response]=await Promise.all([page.waitForResponse(plan+'/read'),page.reload()])
-    assert.equal(response.status(),200)
-    await loaded()
-    return response.json()
-  }
+  const reopen=()=>reloadPlan(page,app.origin)
   const begin=async text=>{
     await act('beginClass')
     assert(await page.isChecked('#reviewClass'))

@@ -52,4 +52,6 @@ npm test
 
 单元和集成测试调用本机服务及模拟模型，无需 API Key。可选的浏览器测试还需要 Playwright 和 Chromium。安装到开发环境后运行 `npm run test:browser -- --native --silent-device`。它使用虚拟麦克风、两个本机 WebRTC 端点和模拟回复。可用 `PLAYWRIGHT_PATH` 和 `CHROMIUM_PATH` 指定已有安装。
 
+[GitHub Actions](https://github.com/Geeprox/Avela/actions) 在 macOS 和 Ubuntu 运行 `npm test`。Ubuntu 还会通过 Chrome 检查初次上课、退出扮演、关闭记录和刷新后的学习计划。这组测试可以用 `npm run test:browser -- --arrival-only --silent-device` 单独运行。
+
 从[教师指引](server/teacher.md)了解 Elena 可以自主做哪些选择。[研究与产品设计](docs/研究与产品设计.md)记录了可尝试的方法和证据限制。[技术方案](docs/技术方案.md)和[教学验收](docs/教学验收.md)说明如何检查一项改动。自动测试可以复查交互和数据隔离，学习效果仍需真人和长期验证。
