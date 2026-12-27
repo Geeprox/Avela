@@ -40,6 +40,10 @@ export function createLearners(file = ':memory:') {
           id TEXT PRIMARY KEY, identity TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
           salt BLOB NOT NULL, verifier BLOB NOT NULL
         ) STRICT;
+        CREATE TABLE IF NOT EXISTS learner_voice (
+          learner_id TEXT PRIMARY KEY REFERENCES learner(id) ON DELETE CASCADE,
+          voice TEXT NOT NULL CHECK (voice IN ('bailin','tanyang'))
+        ) STRICT;
       `)
     } catch (err) {
       connection.close()
@@ -89,6 +93,19 @@ export function createLearners(file = ':memory:') {
     return {...account}
   }
 
+  function voice(token) {
+    const {id}=resolve(token)
+    return database().prepare('SELECT voice FROM learner_voice WHERE learner_id=?').get(id)?.voice ?? 'bailin'
+  }
+
+  function setVoice(token,value) {
+    const {id}=resolve(token)
+    if (!['bailin','tanyang'].includes(value)) reject(400,'请选择音色。')
+    database().prepare(`INSERT INTO learner_voice (learner_id,voice) VALUES (?,?)
+      ON CONFLICT(learner_id) DO UPDATE SET voice=excluded.voice`).run(id,value)
+    return {voiceId:value}
+  }
+
   function close() {
     closed=true
     sessions.clear()
@@ -96,5 +113,5 @@ export function createLearners(file = ':memory:') {
     db=undefined
   }
 
-  return {enter,resolve,leave:token=>sessions.delete(token),list,close}
+  return {enter,resolve,voice,setVoice,leave:token=>sessions.delete(token),list,close}
 }

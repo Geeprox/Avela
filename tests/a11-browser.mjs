@@ -24,12 +24,11 @@ export async function comparisonClassroom(browser,root) {
   }
   const open=async()=>{
     await act('plan',page.locator('nav'))
-    await study.locator('summary').click()
+    await inside.locator('.j-link[data-value=study]').click()
   }
   const teach=async words=>{
     await act('beginClass')
     await page.fill('#firstWords',words)
-    await inside.locator('details > summary').first().click()
     assert(!await page.isChecked('#comparison'))
     await page.check('#comparison')
     await act('meetText')
@@ -143,7 +142,7 @@ export async function comparisonClassroom(browser,root) {
     await study.waitFor({state:'detached'})
     await reload()
     await act('plan',page.locator('nav'))
-    await page.locator('#coursePrefs').waitFor()
+    await page.locator('.j-link[data-value=today]').waitFor()
     assert.equal(await study.count(),0)
     await reload()
     await teach('想先看看可以怎么练。')
@@ -166,7 +165,7 @@ export async function comparisonClassroom(browser,root) {
     } finally {release.resolve()}
     await reload()
     await act('plan',page.locator('nav'))
-    await page.locator('#coursePrefs').waitFor()
+    await page.locator('.j-link[data-value=today]').waitFor()
     assert.equal(await study.count(),0)
     assert.deepEqual(errors,[])
   } catch(err) {

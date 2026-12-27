@@ -17,7 +17,7 @@ const view=(connections,options={})=>journeyView({record:{...record,connections}
 
 test('没有当前课程仍能同时核对两次交流，记录日期、媒介、帮助和局限分开看',()=>{
   const html=view([pair])
-  assert.match(html,/<details><summary>.*顺着细节追问.*<\/summary>/)
+  assert.match(html,/<div class="j-caption">.*顺着细节追问.*<\/div>/)
   assert.match(html,/记录相隔 5 天/)
   assert.match(html,/换了材料/)
   assert.match(html,/独立表达/)

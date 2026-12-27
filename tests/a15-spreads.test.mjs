@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Thread} from '../web/thread.js'
-import {spreads} from '../web/spreads.js'
+import {spreads,paginate,notebook} from '../web/spreads.js'
 
 test('T1 学员先开口和老师未获回答时，对页留空', () => {
   assert.deepEqual(spreads([]), [])
@@ -44,4 +44,26 @@ test('T8 长课原文逐条只出现一次，切换课堂只读新传入的发�
   assert.deepEqual(spreads(entries).flatMap(({left, right}) => [left, right]), entries)
   const next = {role:'assistant', text:'おはよう', voice:false}
   assert.deepEqual(spreads([next]), [{left:next}])
+})
+
+test('中英文手记按实际容量断页，换行、组合字符和长词逐字复原',()=>{
+  const segment=new Intl.Segmenter('en',{granularity:'grapheme'})
+  const source=('我想试试 the chef’s menu. 👩🏽‍🍳 Cafe\u0301\n\n'+'a'.repeat(150)).repeat(10)
+  for(const max of [4,37,100,200]) {
+    const parts=paginate(source,s=>[...segment.segment(s)].length<=max)
+    assert.equal(parts.join(''),source)
+    assert(parts.every(s=>s && [...segment.segment(s)].length<=max))
+    assert.deepEqual(parts.flatMap(s=>Array.from(segment.segment(s),g=>g.segment)),Array.from(segment.segment(source),g=>g.segment))
+  }
+})
+
+test('新旧手记和获得许可的随堂记录按时间排序，记录仅保留学习发现，标注更正',()=>{
+  const old=[{date:'2024/12/02',text:'后写的'},{date:'2024/12/02',text:'先写的'}]
+  const notes=[{createdAt:Date.parse('2025-12-13'),id:'mine',text:'最新'},...old]
+  const records=[{skill:'追问',finding:'我听懂了',evidence:'private',provenance:{origin:'correction',id:'1',at:'2025-01-01'}}]
+  const pages=notebook(notes,records)
+  assert.deepEqual(pages.map(p=>p.text),['先写的','后写的','追问\n\n我听懂了','最新'])
+  assert.match(pages[2].title,/本人更正/)
+  assert(!JSON.stringify(pages).includes('private'))
+  assert.equal(notebook(notes,[]).length,3)
 })

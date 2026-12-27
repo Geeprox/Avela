@@ -58,7 +58,7 @@ h1 em { font-weight:400; color:var(--gold) }
 #line .pencil:dir(rtl) { background-position:right bottom }
 #studio:not(.quiet) #line .pencil { animation:drawMark .62s cubic-bezier(.36,.12,.12,1) .18s backwards }
 @keyframes drawMark { from { background-size:0 .055em } }
-#line .pencil:is(:hover,:focus-visible,[aria-expanded=true]) { background-color:#edc78516; color:#ffe0a8 }
+#line .pencil:is(:hover,:focus-visible,[aria-pressed=true]) { background-color:#edc78516; color:#ffe0a8 }
 #line .pencil:focus-visible { outline:1.5px solid var(--gold); outline-offset:1px }
 .past { text-wrap:pretty }
 #marginNote {
@@ -70,8 +70,8 @@ h1 em { font-weight:400; color:var(--gold) }
   content:""; position:absolute; inset-inline-start:.22em; top:.18em; width:.68em; height:.62em;
   border-block-end:1.5px solid; border-inline-start:1.5px solid; border-end-start-radius:.5em; opacity:.85;
 }
-#studio:not(.quiet) #marginNote:not(:empty) { animation:unfoldNote .32s cubic-bezier(.21,.75,.26,1) }
-@keyframes unfoldNote { from { opacity:0; transform:translateY(-.25em) } }
+#studio:not(.quiet) #marginNote:not(:empty) { animation:showHint .32s cubic-bezier(.21,.75,.26,1) }
+@keyframes showHint { from { opacity:0 } }
 .cn { font-size:clamp(15px,1.26vw,21px); color:#f8f3e7; margin:18px 0 0; letter-spacing:.05em }
 .utility { gap:24px; margin-top:23px; flex-wrap:wrap }
 .utility button { font-size:14px; color:#f8f5ed }

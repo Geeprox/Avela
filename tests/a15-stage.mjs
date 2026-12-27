@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import {asLearner} from './profiles.mjs'
 
 export async function seascape(browser,school,root) {
   const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'no-preference'})
@@ -9,7 +10,6 @@ export async function seascape(browser,school,root) {
   page.setDefaultTimeout(7500)
   const settings=async()=>{
     await page.locator('header [data-act=settings]').click()
-    await page.click('#appearance summary')
   }
   const choose=async name=>{
     await settings()
@@ -113,6 +113,51 @@ export async function seascape(browser,school,root) {
     assert(!await page.locator('#worktop.painted').count())
     assert((await page.locator('.paper p').last().innerText()).includes('很高兴认识你'))
     assert.notEqual(await page.locator('#folio').evaluate(el=>getComputedStyle(el).backgroundImage),'none')
+    await page.click('#putAway')
+    await asLearner(page,'Book-reader')
+    await page.emulateMedia({reducedMotion:'reduce'})
+    await page.unroute('**/scenes/desk.webp')
+    await settings()
+    assert.equal(await page.locator('#sheet details,#sheet summary').count(),0)
+    await page.click('[data-act=notes]')
+    const first='第一笔 · Keep the table.'
+    const last='最后一笔 · Could we order later?'
+    const middle=('主菜还要等，先上什么？ How about the starters? 👩🏽‍🍳\n').repeat(32)
+    for(const text of [first,middle,last]) {
+      await page.fill('#memo',text)
+      await page.click('[data-act=saveMemo]')
+      await page.waitForFunction(()=>document.querySelector('#memo')?.value==='')
+    }
+    await page.keyboard.press('Escape')
+    await page.reload()
+    await page.getByLabel('学习者 · Book-reader').waitFor()
+    for(const [width,height] of [[390,844],[320,568],[844,390],[1440,900]]) {
+      await page.setViewportSize({width,height})
+      await page.click('#openBook')
+      await page.waitForFunction(()=>document.querySelector('#folio').innerText.includes('最后一笔'))
+      let text=''
+      for(let i=0;i<130;i++) {
+        const leaf=await page.locator('#folio>.paper p').evaluateAll(nodes=>nodes.map(p=>({
+          value:p.textContent,fit:p.scrollHeight<=p.clientHeight && p.scrollWidth<=p.clientWidth
+        })))
+        assert(leaf.every(p=>p.fit),'text must fit on '+width)
+        text=leaf.map(p=>p.value).join('')+text
+        if(await page.isDisabled('#earlier'))break
+        await page.keyboard.press('ArrowLeft')
+      }
+      assert.equal(text,first+middle+last)
+      await page.keyboard.press('ArrowRight')
+      await page.click('#putAway')
+      assert.equal((await page.textContent('#folio')).trim(),'')
+    }
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    await page.click('#openBook')
+    await page.click('#earlier')
+    assert(await page.locator('#folio .leaf').evaluate(el=>el.getAnimations().length>0))
+    await page.keyboard.press('Escape')
+    await asLearner(page,'Other-reader')
+    await page.click('#openBook')
+    assert(!(await page.innerText('#folio')).includes('最后一笔'))
     await page.click('#putAway')
     assert(!await page.evaluate(()=>window.openedMic))
     assert.deepEqual(errors,[])

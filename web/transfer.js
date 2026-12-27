@@ -55,12 +55,12 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
 
   function intro() {
     const lesson = context()
-    const memory = lesson.memoryRevision == null ? '本次不使用或保存教师记忆。' : '仅在你同意后保存本次表现。'
-    show('换一幕，试一句',
+    const memory = lesson.memoryRevision == null ? '本次不使用或保存教师记忆。' : '确认后才保存。'
+    show('换个话题',
       '<div class="transfer-lead"><small>'+esc(lesson.language)+' · 文字练习</small>'+
-      '<p>换个搭档，<br>你会怎么接话？</p></div>'+
+      '<p>你会怎么接话？</p></div>'+
       '<p class="sub">'+memory+'</p>'+
-      (ready() ? button('prepareTransfer','遇见新搭档','primary','spark') : button('settings','配置 OpenAI','primary','tune'))+
+      (ready() ? button('prepareTransfer','开始练习','primary','spark') : button('settings','配置 OpenAI','primary','tune'))+
       skip())
   }
 
@@ -78,11 +78,11 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
       '<div class="transfer-intent"><p>'+esc(task.skill)+'</p>'+
       (shownHint ? '' : button('hintTransfer','给个提示','','spark'))+'</div>'+
       (shownHint ? '<p class="transfer-help" role="status">'+esc(task.hint)+'</p>' : '')+
-      '<textarea id="transferAnswer" maxlength="240" dir="auto" aria-label="你的回答" placeholder="用'+esc(trial.lesson.language)+'接一句，也可用键盘听写">'+esc(trial.answer)+'</textarea>'+
-      '<label class="sub" for="transferSupport">这句话是怎么说出来的？</label>'+
+      '<textarea id="transferAnswer" maxlength="240" dir="auto" aria-label="你的回答" placeholder="用'+esc(trial.lesson.language)+'接一句">'+esc(trial.answer)+'</textarea>'+
+      '<label class="sub" for="transferSupport">用了什么帮助？</label>'+
       '<select id="transferSupport">'+options+'</select>'+
       '<p id="trialAlert" class="alert" role="alert"></p>'+
-      button('assessTransfer','看看这次的表现','primary','send')+skip())
+      button('assessTransfer','看反馈','primary','send')+skip())
     resume()
   }
 
@@ -95,7 +95,7 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
       '<select id="studyMaterial"><option value="unsure">说不准</option>'+
       '<option value="new">新材料，没看过答案</option><option value="familiar">练过或看过类似答案</option>'+
       '<option value="interference">有额外练习或其他干扰</option></select>'+
-      '<input id="studyNote" aria-label="练习感受" maxlength="200" placeholder="想让 Elena 知道的感受（可选）">'+
+      '<input id="studyNote" aria-label="练习感受" maxlength="200" placeholder="补充说明（可选）">'+
       '<p>保存情境、帮助、用时和这次表现，不保存回答原句。</p></div>'+
       '<p id="trialAlert" class="alert" role="alert"></p>'+
       button('saveStudyResult','记入这次比较','primary','check')+
@@ -111,7 +111,7 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
       (trial.answer ? '<p class="transfer-reply" dir="auto">'+esc(trial.answer)+'</p>' : '')+
       '<p>'+esc(feedback)+'</p>'+
       (item ? '<div class="transfer-summary"><small>'+(canSave?'可保存以下记录和你的原句':'仅本次查看')+'</small>'+
-        '<p>'+esc(item.text)+'</p></div>' : '<p class="sub">不保存这次记录，也不会扣分。</p>')+
+        '<p>'+esc(item.text)+'</p></div>' : '')+
       '<p id="trialAlert" class="alert" role="alert"></p>'+
       (canSave ? button('saveTransfer','保存到教师记忆','primary','check') : '')+
       button('prepareTransfer','换个场合再试')+
@@ -163,7 +163,7 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
     } catch (err) {
       if (trial !== target) return
       if (!current()) return invalidate()
-      target.error = err.safeMessage || '网络连接中断，请重新尝试。'
+      target.error = err.safeMessage || '网络中断，请重试。'
       target.stage = 'error'
     } finally {
       target.controller = null

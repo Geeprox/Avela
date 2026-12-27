@@ -10,11 +10,8 @@
 .arrival #utility .casual { min-height:44px }
 #sheet[data-panel=begin] { width:min(480px,calc(100% - 28px)) }
 #sheet[data-panel=begin] .kicker { font-size:13px; color:var(--gold); letter-spacing:.1em; border-top:1px solid var(--edge); padding-top:21px }
-#sheet[data-panel=begin] summary { cursor:pointer; color:#d2d7cd; font-size:13px; margin-top:16px }
 #sheet[data-panel=begin] #firstWords { width:100%; min-height:48px; margin:0 0 17px; font-size:16px; padding:13px 15px; border-radius:15px }
 #sheet[data-panel=begin] small { display:block; color:#bcc3bc; margin-top:10px; line-height:1.65 }
-#sheet[data-panel=begin] details { margin-top:18px; border-top:1px solid var(--edge) }
-#sheet[data-panel=begin] summary { min-height:26px; font-size:14px }
 #sheet[data-panel=begin] .private-option { margin-bottom:4px }
 #classIssue:empty { display:none }
 #courseStatus .course-note { border-top:1px solid var(--edge); padding:16px 0; line-height:1.7 }
@@ -40,8 +37,6 @@
  #studio.arrival #utility { margin-top:8px }
 }
 
-#sheet details>summary { cursor:pointer; padding:15px 0; color:#e1ded3; font-size:14px }
-#sheet:is([data-panel=settings],[data-panel=scenes],[data-panel=recap]) details { border-top:1px solid var(--edge) }
 #sheet[data-panel=connect] .private-option small,#sheet #local:empty { display:none }
 #sheet[data-panel=recap] [data-act=reset] { margin:14px 0 20px }
 #sheet[data-panel=recap] .course-note { border:0 }
@@ -64,14 +59,10 @@
 }
 
 body:has(#sheet[open]:is([data-panel=recap],[data-panel=scenes],[data-panel=begin],[data-panel=journey])) #studio:not(:has(.hangup)) :is(#content,footer,#statusbar) { visibility:hidden }
-#sheet #extras>summary { text-align:center }
-#sheet #extras { border:0 }
-#sheet[data-panel=recap] #extras>summary { color:#c2c9c4; font-size:13px }
 #sheet[data-panel=recap] #courseStatus .course-note { border:0; padding-top:5px }
 #sheet[data-panel=recap] #courseStatus .course-note p { margin:10px 0 12px }
 #sheet[data-panel=recap] #courseStatus .course-note small { display:block; font-size:14px; color:#d5ded6 }
 #sheet[data-panel=recap] #courseStatus .j-switch { color:var(--gold); font-size:14px }
-#sheet[data-panel=recap] #extras:not([open]) { margin-top:-10px }
 
 #finish { margin-left:auto }
 #place:disabled { visibility:hidden }
@@ -79,4 +70,33 @@ body:has(#sheet[open]:is([data-panel=recap],[data-panel=scenes],[data-panel=begi
 #studio .speaker .role { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #sheet[data-panel=scenes] [data-act=free] { justify-content:flex-start; color:#d5d9d4; min-height:44px; padding-bottom:0 }
 
-#sheet[data-panel=scenes] .artNote {display:block;text-align:center;font-size:12px;color:#c7cbc6;margin:10px 0 18px}
+#sheet[data-panel=scenes] #situation { margin-top:0 }
+#sheet[data-panel=scenes] #inside>[data-act=free] { margin-top:16px }
+
+#sheet .lesson-options { border-top:1px solid var(--edge); margin-top:16px }
+#sheet .lesson-options .private-option { padding-block:10px; margin:0 }
+#sheet .lesson-options > small { margin-top:0 }
+#sheet[data-panel=settings] { width:min(454px,calc(100% - 28px)) }
+#sheet[data-panel=settings] .sheetHeader { margin-bottom:8px }
+#sheet .preferences-list { margin-bottom:16px }
+#sheet .preferences-list .preference {
+  display:flex; align-items:center; justify-content:space-between; flex-direction:row;
+  gap:14px; min-height:52px; padding:6px 0; margin:0; color:var(--ivory); font-size:15px; font-weight:400;
+}
+#sheet .preference select {
+  width:auto; max-width:60%; min-height:40px; margin:0; padding:4px 8px;
+  color:var(--gold); font-size:15px; background:transparent; border:0; text-align:end;
+}
+#sheet .preference select option {color:CanvasText; background:Canvas}
+#sheet[data-panel=settings] .row { justify-content:flex-start; gap:14px; min-height:48px; padding-block:10px; font-size:15px }
+#sheet[data-panel=settings] .row svg { color:var(--gold) }
+#sheet .recap-links { display:flex; gap:24px; justify-content:center; color:#cbd4cd; font-size:14px }
+#sheet .recap-links button { min-height:44px }
+#sheet[data-panel=connection] #local:empty { display:none }
+#sheet #inside #situation { display:block; font-size:16px; margin:2px 0 18px }
+
+@media(max-width:660px) {
+  dialog#sheet[data-panel] { width:100%; max-width:none; margin:auto 0 0; border-radius:24px 24px 0 0 }
+  #sheet .sheetBody { padding-bottom:max(18px,env(safe-area-inset-bottom)) }
+  #sheet .preference select { font-size:16px; min-height:44px }
+}

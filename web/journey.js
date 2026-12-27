@@ -47,6 +47,18 @@ export function classroomPairs(record) {
     Date.parse(before.provenance.at)<=Date.parse(after.provenance.at))
 }
 
+// A short preview only. The full wording stays in the plan and in the teacher's context.
+export function introLine(value='') {
+  const line=value?.trim()?.match(/^[^。！？!?\n]+[。！？!?]?/u)?.[0] || ''
+  if([...line].length<=48)return line
+  const phrase=line.match(/^.{8,42}(?=[，、；：,])/u)?.[0]
+  if(phrase)return phrase+'…'
+  const parts=new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(line)
+  let out='',n=0
+  for(const {segment} of parts){if(n++===42)break;out+=segment}
+  return out+'…'
+}
+
 export function journeyView({record,person,tab,esc,button,busy,archive,canCompare=true}) {
   const {plan,brief,language,updatedAt}=record
   const profile=tab==='profile'
@@ -61,7 +73,7 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
     '<div class="j-detail"><span>'+name+'</span>'+text(value)+'</div>' : ''
 
   function byline() {
-    const date=!archive && updatedAt ? new Date(updatedAt) : null
+    const date=profile && !archive && updatedAt ? new Date(updatedAt) : null
     const updated=date && Number.isFinite(date.getTime()) ?
       '<time datetime="'+date.toISOString()+'">'+date.toLocaleDateString('zh-CN',{month:'long',day:'numeric'})+'更新</time>' : ''
     const other=archive ? button('profile','能力概览','j-switch','lines') :
@@ -72,7 +84,7 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
   function welcome() {
     const heading=profile ? '还在了解你' : '和 Elena 聊聊'
     return '<section class="j-welcome">'+headingRow(heading)+
-      paragraph(brief || '可以直接开始，也可以先告诉我想做的事。')+start+'</section>'
+      paragraph(introLine(brief))+start+'</section>'
   }
 
   function headingRow(title) {
@@ -118,9 +130,9 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
     const evidenceById=new Map([...(record.linkedEvidence||[]),...(plan?.profile||[])].map(f=>[f.provenance?.id,f.finding]))
     const findings=ids=>(ids||[]).map(id=>evidenceById.get(id)).filter(Boolean).join('\n')
     const items=(plan?.insights||[]).map(info=>{
-      return '<li><details><summary><strong>'+text(info.skill)+'</strong>'+text(info.assessment)+'</summary>'+
+      return '<li><div class="j-caption"><strong>'+text(info.skill)+'</strong>'+text(info.assessment)+'</div>'+
         detail('适用范围',info.scope)+detail('相关表现',findings(info.supports))+
-        detail('不同表现',findings(info.counterexamples))+detail('想再了解',info.probe)+'</details></li>'
+        detail('不同表现',findings(info.counterexamples))+detail('想再了解',info.probe)+'</li>'
     })
     return items.length ? '<ul class="j-units j-insights">'+items.join('')+'</ul>' : ''
   }
@@ -133,9 +145,9 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
       const linked=kind=>(plan?.insights||[]).filter(info=>info[kind]?.includes(p.id)).map(info=>info.assessment).join('\n')
       const relation=detail('支持的判断',linked('supports'))+detail('值得再看',linked('counterexamples'))
       const title=item.skill===basisLabel(item)?'':'<strong>'+text(item.skill)+'</strong>'
-      return '<li><details><summary>'+when(p)+'<span><small>'+meta+'</small>'+
-        title+text(item.finding)+'</span></summary>'+
-        '<div class="j-archive-body">'+relation+evidence(item)+'</div></details></li>'
+      return '<li><div class="j-caption">'+when(p)+'<span><small>'+meta+'</small>'+
+        title+text(item.finding)+'</span></div>'+
+        '<div class="j-archive-body">'+relation+evidence(item)+'</div></li>'
     }).join('')
     const previous=archive.trail.length>1 ? button('laterEvidence','较近的记录','j-switch') : ''
     const earlier=archive.before!=null ? button('earlierEvidence','更早的记录','j-switch','more') : ''
@@ -156,11 +168,11 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
       const conditions=Object.hasOwn(materials,material)?materials[material]:materials.unsure
       const observed=Object.hasOwn(outcomes,outcome)?outcomes[outcome]:outcomes.unclear
       const help=before.support===after.support?'两次都'+support(after):support(before)+' → '+support(after)
-      return '<li><details><summary><strong>'+text(after.skill)+'</strong>'+
-        (sameLesson?'同一堂课 · ':'')+esc(help)+' · '+conditions+'</summary>'+
+      return '<li><div class="j-caption"><strong>'+text(after.skill)+'</strong>'+
+        (sameLesson?'同一堂课 · ':'')+esc(help)+' · '+conditions+'</div>'+
         '<div class="j-pair">'+entry(before,'前一次',sameLesson)+entry(after,'后一次',sameLesson)+'</div>'+
         '<small>'+(sameLesson?when(after.provenance)+' · ':gap>=60000?'记录相隔 '+duration(gap)+' · ':'')+
-        observed+'</small></details></li>'
+        observed+'</small></li>'
     })
     return '<ul class="j-units j-connections">'+rows.join('')+'</ul>'
   }
@@ -186,22 +198,21 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
 
   function today() {
     const lesson=plan.today
-    const title='下次可以试试'
-    const scene=plan.scene && !reading ?
-      button('planScene','试试「'+plan.scene.title+'」','j-scene','frame') : ''
-    return '<section class="j-today"><h4>'+title+'</h4><h5>'+text(lesson?.title || plan.focus || '继续交流')+'</h5>'+
-      paragraph(lesson?.activity || plan.next)+
-      detail('目标',lesson?.check)+'<div class="j-actions">'+start+scene+'</div></section>'
+    const candidate=lesson?.title || plan.focus || plan.destination
+    const heading=candidate && [...candidate].length<=28 ? candidate : '今天的练习'
+    const line=introLine(lesson?.activity || plan.next || plan.focus || plan.destination)
+    return '<section class="j-today"><h3>'+text(heading)+'</h3>'+
+      (line!==heading?paragraph(line):'')+'<div class="j-actions">'+start+'</div></section>'
   }
 
   function curriculum() {
     const units=(plan.course || []).map(unit=>
-      '<li><details><summary><strong>'+text(unit.title)+'</strong>'+text(unit.goal)+'</summary>'+
-      detail('怎么练',unit.activity)+detail('怎么验证',unit.check)+'</details></li>').join('')
+      '<li><div class="j-caption"><strong>'+text(unit.title)+'</strong>'+text(unit.goal)+'</div>'+
+      detail('怎么练',unit.activity)+detail('怎么验证',unit.check)+'</li>').join('')
     const milestones=(plan.milestones || []).map(m=>
       '<li><strong>'+text(m.goal)+'</strong>'+paragraph(m.check)+'</li>').join('')
-    return (units ? '<section class="j-section"><h4>为你准备的课</h4><ul class="j-units">'+units+'</ul></section>' : '')+
-      (milestones ? '<section class="j-section"><h4>怎样看出进步</h4><ul class="j-goals">'+milestones+'</ul></section>' : '')
+    return (units ? '<section class="j-section"><h4>课程</h4><ul class="j-units">'+units+'</ul></section>' : '')+
+      (milestones ? '<section class="j-section"><h4>进度目标</h4><ul class="j-goals">'+milestones+'</ul></section>' : '')
   }
 
   function followUp(check) {
@@ -240,12 +251,12 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
     const controls=reading ? '' : '<div class="j-actions">'+
       (canCompare || study.status==='active'?button(action,title,proposed?'primary':'j-switch','',study.id):'')+
       button('discardStudy',proposed?'不参加':'删除比较','j-remove','',study.id)+'</div>'
-    return '<details class="j-study" id="study"><summary>比较练法<small>'+label+'</small></summary>'+
+    return '<section class="j-study" id="study" data-view="study"><div class="j-caption">比较练法<small>'+label+'</small></div>'+
       '<h4>'+text(study.question)+'</h4>'+
       detail('主要看',study.check)+detail('额外投入',study.burden)+
-      '<p class="sub">'+(canCompare?'可在「记忆与学习偏好」中参加本次比较，随时可暂停。':'本次不参加比较。')+'</p>'+
+      '<p class="sub">'+(canCompare?'开课时可参加，随时可暂停。':'本次不参加比较。')+'</p>'+
       (!proposed?controls:'')+
-      '<ul class="j-methods">'+methods.join('')+'</ul>'+(proposed?controls:'')+'</details>'
+      '<ul class="j-methods">'+methods.join('')+'</ul>'+(proposed?controls:'')+'</section>'
   }
 
   function journey() {
@@ -254,14 +265,21 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
     const basis=revisitBasis(plan)
     const question=basis ? detail(basisLabel(basis),basis.finding)+
       detail('还想弄清',pending.question)+detail('何时换办法',pending.reconsider) : ''
-    return '<h3 class="destination">'+text(plan.destination || brief || '学习旅程')+'</h3>'+detail('当前重点',plan.today?.title && plan.focus)+
-      today()+curriculum()+comparison() +
-      '<details class="j-reason"><summary>为什么这样练</summary>'+
-      paragraph(plan.today?.why || plan.assessment)+detail('你写的目标',plan.destination && plan.destination!==brief && brief)+
-      detail('练习方法',plan.method)+borrow+
-      detail('这次的调整',plan.adjustment)+question+'</details>'
+    const scene=plan.scene && !reading ? button('planScene','试试「'+plan.scene.title+'」','j-scene','frame') : ''
+    const activity=plan.today?.activity || plan.next
+    const destination=plan.destination || brief
+    return today()+'<section class="j-course" data-view="course">'+
+      (destination?'<h4>学习目标</h4><p class="destination">'+text(destination)+'</p>':'')+
+      detail('当前重点',plan.focus!==destination && plan.focus)+detail('这次练习',activity)+
+      detail('目标',plan.today?.check)+scene+curriculum()+
+      '<section class="j-reason"><h4>为什么这样练</h4>'+
+      paragraph(plan.today?.why || plan.assessment)+detail('你的目标',plan.destination && plan.destination!==brief && brief)+
+      detail('练习方法',plan.method)+borrow+detail('调整',plan.adjustment)+question+'</section></section>'+comparison()
   }
 
   const content=profile ? archive ? timeline() : abilities() : plan ? journey() : welcome()+comparison()
-  return '<div class="journey">'+byline()+content+'</div>'
+  const pages=[['today','今天'],['course','计划'],...(record.study?[['study','练法']]:[])]
+  const nav=profile ? '' : '<div class="j-nav" role="group" aria-label="学习旅程">'+
+    pages.map(([id,label])=>button('journeyPage',label,'j-link','',id)).join('')+'</div>'
+  return '<div class="journey">'+byline()+nav+content+'</div>'
 }

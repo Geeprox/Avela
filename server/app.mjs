@@ -132,7 +132,11 @@ export async function launch({port = 0, edge, hosted, vault, memoryFile = ':memo
       delete body.learnerSession
       try {
         if (route==='/api/learners/list') return json(res,200,learners.list())
-        if (route==='/api/learners/enter') return json(res,200,await learners.enter(body))
+        if (route==='/api/learners/enter') {
+          const account=await learners.enter(body)
+          return json(res,200,{...account,voiceId:learners.voice(account.token)})
+        }
+        if (route==='/api/learners/voice') return json(res,200,learners.setVoice(session,body.voiceId))
         if (route==='/api/learners/leave') {
           if (files) {
             try {memories=await files.open(learnerFile(learners.resolve(session).id))}
@@ -149,7 +153,8 @@ export async function launch({port = 0, edge, hosted, vault, memoryFile = ':memo
           return json(res,200,{ok})
         }
         if (session !== undefined) person=learners.resolve(session)
-        if (route==='/api/learners/current') return json(res,200,person)
+        if (route==='/api/learners/current') return json(res,200,person && {...person,voiceId:learners.voice(session)})
+        if (route==='/api/live' && person) body.voiceId=learners.voice(session)
       } catch(error) {
         if ([400,401,409].includes(error.status)) return fail(error.status,error.message)
         return fail(503,'学习档案暂不可用。')

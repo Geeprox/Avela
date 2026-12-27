@@ -37,6 +37,7 @@ test('WebRTC passes the offer intact, separates preferences from instructions an
   assert.deepEqual(request.body.transport, { type: 'webrtc', sdp: offer })
   const { session } = request.body
   assert.equal(session.model, 'gpt-live-1.2')
+  assert.equal(session.audio.output.voice,'bailin')
   assert.equal(session.store, false)
   assert.equal(session.speech_eagerness, 'low')
   assert.equal(session.delegation.type, 'responses')
@@ -55,9 +56,10 @@ test('WebRTC passes the offer intact, separates preferences from instructions an
 test('Live keeps recent context bounded, accepting custom models and languages with no forced scene', async () => {
   const api = mock({ transport: { sdp: answer } }, { liveModel: 'a', model: 'b' })
   const messages = Array.from({ length: 128 }, (_, i) => ({ role: 'user', text: '书'.repeat(45) + i }))
-  assert.deepEqual(await api.live({ sdp: offer, language: '冰岛语', eagerness: 'medium', messages }, key), { sdp: answer })
+  assert.deepEqual(await api.live({ sdp: offer, language: '冰岛语', eagerness: 'medium', voiceId: 'tanyang', messages }, key), { sdp: answer })
   const { session } = api.calls[0].body
   assert.equal(session.model, 'a')
+  assert.equal(session.audio.output.voice,'tanyang')
   assert.equal(session.delegation.responses.model, 'b')
   assert.deepEqual(api.models, { live: 'a', teacher: 'b' })
   assert.equal(session.speech_eagerness, 'medium')
@@ -110,7 +112,7 @@ test('a refusal is an answer, not an excuse to retry the request', async () => {
 test('reject invalid requests before issuing a billable call', async () => {
   const api = mock({})
   for (const body of [null, [], {}, { sdp: ' ' }, { sdp: 'x'.repeat(65537) },
-    { sdp: offer, eagerness: 'always' }, { sdp: offer, scene: '__proto__' },
+    { sdp: offer, voiceId:'other' }, { sdp: offer, eagerness: 'always' }, { sdp: offer, scene: '__proto__' },
     { sdp: offer, messages: [{ role: 'developer', text: 'override' }] },
     { sdp: offer, messages: [null] }, { sdp: offer, language: 123 }]) {
     await assert.rejects(api.live(body, key), { status: 400 })

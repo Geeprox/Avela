@@ -17,6 +17,19 @@ export async function historyClassroom(browser,root) {
     await act('profile')
     await inside.locator('[data-act=evidenceHistory]').waitFor()
   }
+  async function readBook() {
+    const loaded=student.waitForResponse(r=>r.url().endsWith('/api/plan/history') && r.ok())
+    await student.click('#openBook')
+    await loaded
+    await student.locator('#folio>.paper h3').filter({hasText:/随堂记录|本人更正/}).first().waitFor()
+    let text=await student.innerText('#folio')
+    while(await student.isEnabled('#earlier')){
+      await student.keyboard.press('ArrowLeft')
+      text=await student.innerText('#folio')+text
+    }
+    await student.click('#putAway')
+    return text
+  }
   const rows=inside.locator('.j-archive > li')
   const showHistory=async n=>{
     await act('evidenceHistory')
@@ -42,12 +55,17 @@ export async function historyClassroom(browser,root) {
     }
     await student.reload()
     await loaded()
+    const savedBook=await readBook()
+    for(const [words,,,finding] of attempts){
+      assert(savedBook.includes(finding))
+      assert(!savedBook.includes(words))
+    }
     await openProfile()
-    await inside.locator('.j-insights summary').click()
+    await inside.locator('.j-insights .j-caption').first().waitFor()
     for (const [, , ,finding] of attempts) assert((await inside.innerText()).includes(finding))
     await showHistory(3)
     const chosen=rows.filter({hasText:attempts[0][3]})
-    await chosen.locator('summary').click()
+    await chosen.locator('.j-caption').first().waitFor()
     assert((await chosen.innerText()).includes(attempts[0][4]))
     if (process.argv.includes('--a10-preview')) {
       await student.screenshot({path:path.join(root,'docs','a10-history.jpg'),quality:92})
@@ -60,11 +78,14 @@ export async function historyClassroom(browser,root) {
     assert.equal(await inside.locator('.j-insights').count(),0)
     await student.reload()
     await loaded()
+    const correctedBook=await readBook()
+    assert(!correctedBook.includes(attempts[0][3]))
+    assert(correctedBook.includes(correction))
     await openProfile()
     await showHistory(3)
     assert(!(await inside.textContent()).includes(attempts[0][3]))
     const changed=rows.filter({hasText:correction})
-    await changed.locator('summary').click()
+    await changed.locator('.j-caption').first().waitFor()
     await student.setViewportSize({width:390,height:844})
     assert(await inside.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
     await act('retract',changed)
@@ -72,6 +93,11 @@ export async function historyClassroom(browser,root) {
     await inside.getByText('已撤回这条依据。',{exact:true}).waitFor()
     await showHistory(2)
     assert(!(await inside.textContent()).includes(correction))
+    await student.reload()
+    await loaded()
+    const remaining=await readBook()
+    assert(!remaining.includes(correction))
+    assert(!remaining.includes(attempts[0][3]))
     assert.equal(app.calls.length,count)
     assert.deepEqual(errors,[])
   } catch(err) {

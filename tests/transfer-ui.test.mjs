@@ -81,7 +81,7 @@ test('评估未返回也能离开，换目标后迟到结果不会打扰当前�
   assert.deepEqual(notices,[])
   actions.transfer()
   assert.doesNotMatch(panel.body,/自己问了计划/)
-  assert.match(panel.body,/遇见新搭档/)
+  assert.match(panel.body,/prepareTransfer/)
 })
 
 test('提示被揭示后保留求助事实，查看反馈并不会保存，只有显式确认才写入',async t=>{

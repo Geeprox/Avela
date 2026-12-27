@@ -106,14 +106,14 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
   function option() {
     if (!snapshot) return '<p class="sub">教师记忆暂不可用，这次先从头聊。</p>'
     if (!paused && lesson().memoryRevision===null)
-      return '<label class="private-option"><input type="checkbox" role="switch" id="privateLesson" checked disabled><span>本次不记<small>这一段结束前，暂停使用和更新学习记录。</small></span></label>'
+      return '<label class="private-option"><input type="checkbox" role="switch" id="privateLesson" checked disabled><span>本次不记<small>本次不读写学习记录。</small></span></label>'
     const n = applicable().length
     return '<label class="private-option"><input type="checkbox" role="switch" id="privateLesson" '+(paused?'checked':'')+
       '><span>本次不记<small id="privacyHint">'+privacyHint(n)+'</small></span></label>'
   }
   function privacyHint(n) {
-    if (paused) return '本次不用历史，也不整理新记忆或调整计划。'
-    return n ? '可参考 '+n+' 条已保存的记忆。开启后从头聊。' : '开启后暂停整理学习记录。'
+    if (paused) return '不读历史，不更新计划。'
+    return n ? '已记住 '+n+' 条。开启后从头聊。' : '暂停读写学习记录。'
   }
 
   function card(x) {
@@ -128,7 +128,7 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
     if (!snapshot) return show('Elena 的记忆','<p>没有读到本机档案。你仍然可以继续上课。</p>'+button('reloadJournal','重新读取'))
     const lang = language()
     const items = filter === 'current' ? applicable() : snapshot.items
-    const privateButton = busy() ? '<p class="sub">结束当前通话或等回复完成后，可以修改记忆。</p>' : option()
+    const privateButton = busy() ? '<p class="sub">对话结束后可修改记忆。</p>' : option()
     const manage = !busy() && !paused
     const list = items.map(x=>'<article class="memory-entry">'+card(x)+
       (manage?'<div class="lineActions">'+
@@ -138,14 +138,14 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
       '<button aria-pressed="'+(filter===key)+'" data-act="filterMemory" data-value="'+key+'">'+
       esc(key==='current'?lang:'全部语言')+'</button>').join('')+'</div>'
     show('Elena 的记忆',
-      '<div class="journal-lead"><p>你希望我记住什么？</p><small>'+(nas()==='server'?'记录保存在服务端的个人档案内。':nas()?'记录保存在 NAS 上的个人档案内。':'在这台 Mac 上保存。')+'上课时，相关记录会随对话发给模型。</small></div>'+
+      '<div class="journal-lead"><p>你希望我记住什么？</p><small>'+(nas()==='server'?'保存在服务端。':nas()?'保存在 NAS。':'在这台 Mac 上保存。')+'上课时会把相关记录发给模型。</small></div>'+
       (message ? '<p class="journal-message" role="status">'+esc(message)+'</p>' : '')+
       privateButton +
-      (paused ? '<p class="sub">结束并清空本次对话后，下一次会恢复使用记忆。私人手记始终独立。</p>' :
+      (paused ? '<p class="sub">下次对话恢复使用记忆。</p>' :
         (manage?'<div class="journal-actions">'+button('addMemory','告诉 Elena','primary','edit')+
         (canReview()?button('reflect',review?'查看整理':'整理对话','outline','spark'):'')+'</div>':'')+
         (snapshot.items.length ? tabs+(list || '<p class="sub">这门语言还没有记录。</p>') :
-          '<p class="journal-empty">可以从一句话开始，比如「我还在想词的时候，先等我一下。」</p>')+
+          '<p class="journal-empty">比如「我在想词时，请等一等。」</p>')+
         '<div class="journal-options"><label class="private-option"><input type="checkbox" role="switch" id="autoReflect" '+(automatic?'checked':'')+'>打开回顾时自动整理</label>'+
         '<p class="sub">确认后才会保存。</p></div>')+
       button('notes','私人手记','journal-link','book'))
@@ -195,9 +195,9 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
   }
   function suggestions() {
     if (!review) return journal()
-    if (review.abort) return show('整理这次对话','<p class="considering">Elena 正在回看你说过的话…</p><p class="sub">可以关掉窗口继续浏览。开始新的对话后，本次整理会停止。</p>'+button('discardReview','停止整理'))
+    if (review.abort) return show('整理这次对话','<p class="considering">正在整理…</p><p class="sub">开始新对话会停止整理。</p>'+button('discardReview','停止整理'))
     if (review.error) return show('这次整理没有完成','<p>'+esc(review.error)+'</p>'+button('reflect','重试','primary')+button('close','返回课堂'))
-    if (!review.proposals.length) return show('这次可以先不记','<p>还没有足够的依据留下新记忆。你也可以自己补充。</p>'+button('addMemory','告诉 Elena','primary')+button('close','返回课堂'))
+    if (!review.proposals.length) return show('这次可以先不记','<p>还没有新记录。</p>'+button('addMemory','告诉 Elena','primary')+button('close','返回课堂'))
     const body = review.proposals.map(({item,replaceId},i)=>{
       const prior = replaceId && snapshot.items.find(x=>x.id===replaceId)
       return '<label class="candidate"><input type="checkbox" name="proposal" value="'+i+'"><span>'+

@@ -12,6 +12,7 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
   const channel=person && typeof BroadcastChannel==='function' ? new BroadcastChannel('avela.plan.'+person.id) : null
   let record,task,retry,unchanged=false,processed='',issue='',generation=0,tab='plan',poll
   const queued=[]
+  let view='today'
   let archive,selection,drawnRevision,receiptText=''
   const visible=()=> $('sheet').open && $('sheet').dataset.panel==='journey'
   const panel=html=>sheet(tab==='profile'?'我的能力':'学习旅程',html,'journey')
@@ -58,9 +59,9 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
         lines.map(line=>'<p>'+esc(line)+'</p>').join('')+
         (next?'<small>'+esc(next)+'</small>':'')+'</section>'+detail
     }
-    if (p.assessment) return note('Elena',[p.assessment],p.today?.activity && '下次可以试试　'+p.today.activity)
+    if (p.assessment) return note('Elena',[p.assessment],p.today?.activity && '下次　'+p.today.activity)
     if (basis && here(basis)) return note(basis.basis==='self'?'你告诉我的':'课堂表现',
-      [basis.finding],'还想弄清　'+p.revisit.question)
+      [basis.finding],'下次　'+p.revisit.question)
     const pair=classroomPairs(progress).find(x=>x.sameLesson && here(x.before) && here(x.after))
     return pair ? note(pair.after.skill,[pair.before.finding,pair.after.finding]) : proposal
   }
@@ -74,16 +75,30 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
     const report=journeyView({record,person,tab,esc,button,busy:busy(),archive,canCompare:allowed(lesson())})
     const message=problem?'<p class="alert" role="alert">'+esc(problem)+'</p>':
       receiptText ? '<p class="sub" role="status">'+esc(receiptText)+'</p>' : ''
-    if (tab==='profile' || busy()) return panel(message+report)
+    if (tab==='profile') return panel(message+report)
+    if (busy()) {panel(message+report);showView(view);return}
     const p=record.plan
-    panel(message+report+(p?button('transfer','换个话题试试','row','frame'):'')+'<details id="coursePrefs" class="plan-block preferences"><summary>目标与偏好</summary>'+
+    panel(message+report+'<section id="coursePrefs" data-view="course" class="plan-block preferences">'+
+      (p?button('transfer','换个话题试试','row','frame'):'')+
       '<label for="brief">学习目标</label>'+
       '<textarea id="brief" maxlength="1200" placeholder="比如，能和邻居聊聊周末">'+esc(record.brief)+'</textarea>'+
       (p?'<p class="sub">更改目标会撤下原计划。</p>':'')+
       '<label class="private-option"><input role="switch" id="adapt" type="checkbox" '+(record.automatic?'checked':'')+'>课后自动调整课程</label>'+
       button('savePlan','保存','primary')+
       button('designPlan',ready()?(p?'重新备课':'请 Elena 备课'):'保存并连接 OpenAI')+
-      (record.brief||p||record.automatic||record.version?button('forgetPlan','清除本语言的记录与课程'):'')+'</details>')
+      (record.brief||p||record.automatic||record.version?button('forgetPlan','清除本语言的记录与课程'):'')+'</section>')
+    showView(view)
+  }
+  function showView(next) {
+    const inside=$('inside')
+    if(!inside?.querySelector || tab!=='plan')return
+    const buttons=inside.querySelectorAll('.j-link')
+    if(!buttons.length)return
+    view=[...buttons].some(b=>b.dataset.value===next)?next:'today'
+    for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.value===view))
+    for(const el of inside.querySelectorAll('[data-view],.j-today,.j-welcome'))
+      el.hidden=(el.dataset.view||'today')!==view
+    $('sheet').scrollTop=0
   }
   function clearHistory() {
     archive=selection=null
@@ -141,8 +156,9 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
     ui.resetScene()
     sync()
   }
-  async function open(page='plan') {
+  async function open(page='plan',restoreView='today') {
     tab=page
+    view=restoreView
     clearHistory()
     if (!person) return panel(button('learners','进入个人档案','primary'))
     if (task) return draw()
@@ -152,17 +168,15 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
   const canEdit=page=>visible() && tab===page && !task && !busy() && active() && drawnRevision===lesson().memoryRevision
   const inProfile=()=>canEdit('profile')
   function revealStudy() {
-    const element=$('study')
-    if (!element) return
-    element.open=true
-    element.querySelector('summary')?.focus()
+    showView('study')
+    $('inside')?.querySelector?.('.j-link[data-value="study"]')?.focus()
   }
   function discardStudy(id) {
     if (!canEdit('plan') || !id || record.study?.id!==id) return
     selection={id,op:'discardStudy'}
     const proposed=record.study.status==='proposed'
     const title=proposed?'不参加这次比较？':'删除这次比较？'
-    const explanation=proposed?'将放下这份提议。你仍然可以照常上课。':
+    const explanation=proposed?'不影响正常上课。':
       '将删除这份比较和换题记录。原来的课堂表现仍保留在学习记录里。'
     panel('<div class="journey"><h3>'+title+'</h3><p><bdi>'+esc(record.study.question)+'</bdi></p><p>'+explanation+'</p>'+
       '<div class="j-actions">'+button('confirmDiscardStudy',proposed?'不参加':'确认删除','outline','',id)+
@@ -213,7 +227,7 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
       if (next.language!==language || next.version!==version+1) throw {status:409}
       record=next
       announce()
-      if (managed && action==='discard') receiptText=study.status==='proposed'?'已放下这份提议。':'已删除这次比较。'
+      if (managed && action==='discard') receiptText=study.status==='proposed'?'已跳过。':'已删除这次比较。'
       return true
     } catch(err) {
       if (!activeRequest() || record!==initial) return false
@@ -308,15 +322,13 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
     const action=op==='amend'?'editEvidence':'retract'
     const buttons=$('inside')?.querySelectorAll('[data-act="'+action+'"]') ?? []
     const target=Array.from(buttons).find(node=>node.dataset.value===id)
-    const row=target?.closest('details')
-    if (row) row.open=true
     target?.focus()
   }
   async function configure(automatic) {
     if (!active()) throw {safeMessage:'进度已变化，请先回到今日课堂。'}
     const {language,version,brief}=record
     const defer=automatic && version===0
-    if (task && !(task.background && (record.automatic===automatic || defer))) throw {safeMessage:'上一段交流还在整理中，请稍后再试。'}
+    if (task && !(task.background && (record.automatic===automatic || defer))) throw {safeMessage:'上节课还在整理，请稍后再试。'}
     const {memoryRevision}=lesson()
     const stamp=++generation
     clearHistory()
@@ -474,7 +486,7 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
         if (visible()) {
           if (record) draw()
           else if (issue) panel('<p class="alert">'+esc(issue)+'</p>'+link())
-          else open(tab)
+          else open(tab,view)
         }
         continueReviews()
       }
@@ -511,7 +523,7 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
       if (!remote) sync()
     },
     actions:{
-      plan:()=>open(),profile:()=>open('profile'),async beginClass() {
+      journeyPage:showView,plan:()=>open(),profile:()=>open('profile'),async beginClass() {
         if (visible() && $('brief') && record && ($('brief').value.trim()!==record.brief || $('adapt').checked!==record.automatic)) {
           await run('save')
           if (issue || !record || visible()) return
@@ -527,7 +539,7 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
         return run('design',{review:{...input,firstReview:retry.first}})
       },
       savePlan:()=>run('save'),designPlan:()=>run(ready()?'design':'connect'),
-      correctProfile:()=>panel('<label for="correction">哪里和你的感受不一样？</label><textarea id="correction" maxlength="900" placeholder="比如，我听懂了，只是担心追问太私人。"></textarea>'+
+      correctProfile:()=>panel('<label for="correction">哪里不准确？</label><textarea id="correction" maxlength="900" placeholder="比如，我听懂了，只是担心追问太私人。"></textarea>'+
         button('submitCorrection','按说明调整课程','primary')+button('profile','返回')),
       submitCorrection:()=>ready()?run('correct'):ui.settings(),
       async reviewStudy() {

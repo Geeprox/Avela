@@ -81,7 +81,8 @@
   position:absolute;
   width:51.5%; height:60.7%; top:22.2%; left:40.2%;
   transform:rotate(1.43deg);
-  display:grid; grid-template-columns:1fr 1fr;
+  display:grid; grid-template-columns:1fr 1fr; grid-template-rows:minmax(0,1fr);
+  touch-action:pan-y pinch-zoom;
   perspective:115cqw;
   color:#302619;
 }
@@ -96,21 +97,33 @@
 .paper p {
   font:500 clamp(15px,1.42cqw,30px)/1.57 "Songti SC","STSong",var(--serif);
   white-space:pre-wrap; overflow-wrap:anywhere;
-  overflow:auto; scrollbar-width:thin; scrollbar-color:#6b4b2d60 transparent; overscroll-behavior:contain;
+  flex:1; min-height:0; overflow:hidden;
 }
-.paper p:focus-visible { outline:1px solid #905830 }
+.paper h3,.paper small { flex:none }
+#folio .probe { position:absolute; inset:0 auto 0 50%; width:50%; visibility:hidden; pointer-events:none }
+#folio .underleaf {
+  z-index:1; position:absolute; top:0; bottom:0; width:50%; pointer-events:none;
+  background:#efddbb url(scenes/desk.webp) no-repeat 54.14% 56.49%/388.35% 164.75%;
+  border-radius:1.5cqw 0 0 1.5cqw;
+}
+#folio .underleaf.right { left:50%; background-position-x:88.82%; border-radius:0 1.5cqw 1.5cqw 0 }
+#folio .underleaf.left { left:0 }
 .paper small { margin-top:auto; text-align:center; font:italic 1.04cqw/1 var(--serif); color:#6c5238 }
 .paper.landscape { background:url(scenes/inlet.svg) no-repeat center 48%/82% }
 .landscape h3 { display:none }
 #folio .leaf {
   position:absolute;
-  top:0; left:50%; width:49.7%; height:100%;
+  z-index:2; top:0; left:50%; width:50%; height:100%;
   border-radius:0 1.8cqw 1.8cqw 0;
   background:linear-gradient(90deg,#ae916c,#efd7b2 4%,#fff3da 70%,#e9cfac);
   box-shadow:.8cqw 1cqw 2cqw #66432470;
   transform-origin:0 50%; pointer-events:none; transform-style:preserve-3d;
 }
 #folio .leaf:empty { display:none }
+#folio .leaf:after {
+  content:""; position:absolute; inset:0; border-radius:inherit;
+  background:linear-gradient(90deg,#5d391b32,transparent 15%,#fff8d926 64%,#7c50282b);
+}
 .leaf .paper { position:absolute; inset:0; backface-visibility:hidden; -webkit-backface-visibility:hidden; overflow:hidden; transform:translateZ(.5px) }
 .leaf .paper:nth-child(2) { transform:rotateY(180deg) translateZ(.5px) }
 #bookControls h2 { margin:12px 0 23px; font:500 clamp(38px,4vw,72px)/1.25 "Songti SC",var(--serif); letter-spacing:.09em; outline:none }
@@ -157,7 +170,20 @@
  .reading:not(.arrival) #worktop { top:44%; --desk:min(178vw,119dvh) }
  .reading:not(.arrival) #content { top:calc(100% - 151px) }
 }
+@media(max-width:600px) and (orientation:portrait) {
+ #worktop { --desk:min(336vw,166dvh); left:50%; transform:translate(-78.825%,-50%); top:45% }
+ .reading:not(.arrival) #worktop { --desk:min(336vw,calc((100dvh - 325px)*2.82)); top:calc((100% - 115px)/2) }
+ #folio { left:65.95%; width:25.75%; grid-template-columns:1fr }
+ #folio>.paper:first-child { display:none }
+ #folio .probe,#folio .leaf,#folio .underleaf.right { left:0; width:100% }
+ #folio .paper { padding:2.6cqw 2cqw 1.5cqw; gap:1.05cqw }
+ .paper h3 { font-size:clamp(13px,1.14cqw,16px) }
+ .paper p { font-size:clamp(15px,1.37cqw,20px) }
+ #worktop:not(.painted) #folio { background:linear-gradient(90deg,#e2cca6,#f3e4cb 9%,#f6e6ca) }
+ #studio.reading:not(.arrival) #content { top:calc(100% - 182px - env(safe-area-inset-bottom)) }
+}
 @media(prefers-reduced-motion:reduce) {
+ #worktop,.reading #worktop:after { animation:none }
  #studio #talk.speaking:not(.muted) { outline-offset:8px; transition:none }
  #studio .voiceMeter .wave i { transform:none; transition:none }
 }

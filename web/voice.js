@@ -1,9 +1,9 @@
-const interrupted = '语音连接已断开，未收到最终用量。'
+const interrupted = '语音已断开，请重新接通。'
 const mediaFailed = '语音会话已创建，但声音没接通。可以继续打字。'
 const closeReason = {
-  expired: '这次语音已到时，可以重新开始。',
+  expired: '通话已到时，请重新接通。',
   content: '语音服务已结束本次对话。',
-  connection_lost: '语音连接已中断，可以重新开始。'
+  connection_lost: '语音已断开，请重新接通。'
 }
 
 function gatherIce(peer, signal) {
@@ -165,7 +165,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
     transition('closing')
     stopMedia()
     if (signal.aborted) return
-    deadline = setTimeout(() => finish('已在本机结束语音，未收到最终用量。'), 15_000)
+    deadline = setTimeout(() => finish('本机已挂断，服务端尚未确认。'), 15_000)
     send({type: 'session.close'})
   }
 

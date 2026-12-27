@@ -6,6 +6,7 @@ import {Thread,restrictions,sampleWithGaps} from './thread.js'
 import {createVoice} from './voice.js'
 import {createTide} from './tide.js'
 import {createCoast} from './coast.js'
+import {introLine} from './journey.js'
 import {createFolio} from './folio.js'
 import {createTransfer} from './transfer.js'
 import {createJournal} from './memory.js'
@@ -47,10 +48,11 @@ try {
 } catch {}
 let session
 const restored=await restoreLearner(api).catch(()=>{
-  document.getElementById('line').textContent='暂时无法打开你的档案，请刷新重试。'
+  document.getElementById('line').textContent='档案未打开，请刷新。'
   return null
 })
 session=restored?.token
+let voiceId=restored?.voiceId==='tanyang'?'tanyang':'bailin',savingVoice
 const person=restored && {id:restored.id,name:restored.name}
 const prefix=person?'avela.'+person.id+'.':'avela.setup.'
 function read(key, fallback) {
@@ -78,7 +80,19 @@ let preview = false, translated = false, voice, pending, lastError = ''
 let allowText = false, currentPanel = '', popupTimer, tick
 const entries=()=>mode==='learn' ? thread.entries.slice(thread.start) : thread.entries
 const folio=createFolio({
-  read:()=>({items:thread.entries.slice(thread.start),heading:$('line').textContent,why:$('translation').textContent}),
+  read() {
+    const {language}=prefs,record=planning.current()
+    const {privateSession,noAssessment}=thread.limits()
+    const memoryRevision=journal.revision()
+    const saved=person && !privateSession && !noAssessment
+    const scope=saved && record?.version && memoryRevision!=null ?
+      {language,version:record.version,memoryRevision}:undefined
+    const why=mode==='home' ? preparation.scene()?.situation || record?.plan?.today?.activity :
+      studio.current()?.situation
+    return {items:thread.entries.slice(thread.start),heading:$('line').textContent,
+      why:why || $('translation').textContent,scope,notes:saved?notes.filter(note=>note.language===language):[]}
+  },
+  history:(request,signal)=>api('plan/history',request,signal),
   change:()=>{
     renderBackdrop()
     observePrompt()
@@ -108,7 +122,7 @@ async function api(path, body = {}, signal) {
   }
   return data
 }
-const reason = err => err.safeMessage || '未连上 Avela，请检查网络或重新打开课堂。'
+const reason = err => err.safeMessage || '连接失败，请重试。'
 const ready = () => ['keychain','env'].includes(account.key)
 async function refresh() {
   try { account = await api('status') }
@@ -145,13 +159,14 @@ $('sheet').addEventListener('click', e => {
 function arrival() {
   const plan=planning.current()?.plan
   const loading=person && (!$('studio').dataset.memory || (journal.revision()!==null && !$('studio').dataset.plan))
-  const title=plan?.today?.title || (plan?'欢迎回来。':'很高兴认识你。')
+  const idea=preparation.scene()
+  const title=idea?.title || plan?.today?.title || (plan?'欢迎回来。':'很高兴认识你。')
   $('speaker').textContent='Elena'
   $('role').textContent=prefs.language+' · 私人教师'
   $('line').textContent=loading?'你好。':title
   $('line').classList.toggle('long-title',title.length>10)
-  $('translation').textContent=loading?'正在打开你的课堂…':
-    preparation.scene()?.situation || plan?.today?.why || plan?.focus || '我们慢慢聊。中文、'+prefs.language+'都可以。'
+  $('translation').textContent=loading?'正在打开课堂…':
+    introLine(idea?.situation || plan?.today?.activity || plan?.focus || plan?.today?.why) || '中文、'+prefs.language+'都可以。'
   const start=button('beginClass',loading?'读取进度…':plan?'继续学习':'和 Elena 见面','join','mic')
   return person?start+button('scene','更多方式','casual','lines'):start
 }
@@ -181,17 +196,15 @@ async function beginClass() {
   const review=record?'<label class="private-option adapt"><input type="checkbox" role="switch" id="reviewClass" '+(adapt?'checked':'')+'>记住进展并自动备课</label>':''
   const compare=!record ? '' : study && study.status!=='active' ?
     '<small>可以在「我的学习」中'+(study.status==='paused'?'恢复比较':'查看 Elena 的练法提议')+'。</small>' :
-    '<label class="private-option"><input type="checkbox" role="switch" id="comparison">'+(study?'这次继续比较练法':'想听听 Elena 的练法提议')+'</label>'+
-    '<small>'+(study?esc(study.question)+'　可随时停止。':'先商量做法与投入，由你决定是否参加。')+'</small>'
+    '<label class="private-option"><input type="checkbox" role="switch" id="comparison">'+(study?'这次继续比较练法':'了解不同练法')+'</label>'+
+    '<small>'+(study?esc(study.question)+'　可随时停止。':'了解后再决定。')+'</small>'
   sheet('和 Elena 见面',
     '<p class="kicker">'+esc(person.name)+'　·　'+esc(prefs.language)+'</p>'+
     (thread.entries.length?'<p class="sub">开始后会清空当前对话。</p>':'')+
-    '<input id="firstWords" aria-label="先告诉 Elena" placeholder="想先说点什么？可留空" maxlength="1200">'+
+    '<input id="firstWords" aria-label="先告诉 Elena" placeholder="想先说什么？可留空" maxlength="1200">'+
     button('meetVoice','接通语音','primary','mic')+button('meetText','用文字开始','outline','keyboard')+
     '<p id="classIssue" role="alert" class="alert"></p>'+
-    (record?.version?'':review)+
-    '<details><summary>记忆与学习偏好</summary>'+(record?.version?review:'')+journal.option()+
-    compare+'</details>','begin')
+    '<div class="lesson-options">'+review+journal.option()+compare+'</div>','begin')
   $('firstWords').dataset.version=String(record?.version)
 }
 async function enterClass(voiceMode) {
@@ -199,7 +212,7 @@ async function enterClass(voiceMode) {
   const first=$('firstWords'),option=$('reviewClass')
   if (!first || first.disabled) return
   if ($('draft').value.trim()) {
-    $('classIssue').textContent='还有未发送的文字，请先发出或清空草稿。'
+    $('classIssue').textContent='请先发送或清空草稿。'
     return
   }
   const record=planning.current()
@@ -355,9 +368,9 @@ function markedLine(text,offer) {
   mark.title='看提示'
   mark.setAttribute('aria-label',anchor+'，提示')
   mark.setAttribute('aria-controls','marginNote')
-  mark.setAttribute('aria-expanded','false')
+  mark.setAttribute('aria-pressed','false')
   mark.onkeydown=event=>{
-    if (event.key==='Enter' || event.key===' ' || event.key==='Escape' && mark.getAttribute('aria-expanded')==='true') {
+    if (event.key==='Enter' || event.key===' ' || event.key==='Escape' && mark.getAttribute('aria-pressed')==='true') {
       event.preventDefault()
       if (!event.repeat) mark.click()
     }
@@ -366,10 +379,10 @@ function markedLine(text,offer) {
     if (offer!==thread.hintOffer || pending || voice) return
     const note=$('marginNote'), holder=$('content')
     const follow=holder.scrollTop+holder.clientHeight>=holder.scrollHeight-2
-    const opening=mark.getAttribute('aria-expanded')==='false'
+    const opening=mark.getAttribute('aria-pressed')==='false'
     if (opening) thread.revealHint()
-    mark.setAttribute('aria-expanded',String(opening))
-    mark.title=opening?'收起提示':'看提示'
+    mark.setAttribute('aria-pressed',String(opening))
+    mark.title=opening?'隐藏提示':'看提示'
     note.textContent=opening?offer.hint:''
     if (follow) holder.scrollTop=holder.scrollHeight
     else if (opening) note.scrollIntoView({block:'nearest'})
@@ -427,7 +440,7 @@ function renderContent(forceBottom=true) {
   } else if (invitation && (mode==='learn' || studio.current())) {
     const exercise=studio.current()
     line.textContent=exercise?.title || (pending?'':'你好。')
-    sub.textContent=exercise?.situation || ''
+    sub.textContent=introLine(exercise?.situation)
     if (lastError && writing && !pending) tools=button('retryOpening','请 Elena 重新开始','','play')
     if (exercise && !writing) tools=studio.pictureAction()
   } else if (preview) {
@@ -435,7 +448,7 @@ function renderContent(forceBottom=true) {
     if (translated) sub.textContent = scene.meaning
     const paused = $('sample').paused
     tools = button('audio',paused?'播放':'暂停','',paused?'play':'pause') +
-      button('translation',translated?'收起译文':'看译文','','translate') + button('back','返回','','close')
+      button('translation',translated?'隐藏译文':'看译文','','translate') + button('back','返回','','close')
   } else if (invitation) {
     const words = Object.hasOwn(welcome,prefs.language) ? welcome[prefs.language] : ['今天想聊<em>什么？</em>',prefs.language]
     line.innerHTML = words[0]
@@ -659,53 +672,77 @@ function prepareHome() {
 }
 document.addEventListener('visibilitychange',prepareHome)
 
-const usageInfo='<details><summary>用量与隐私</summary><p class="sub">语音按连接时长计费，静音也计时。文字、随堂教具、备课和配图另计。<a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">OpenAI 定价</a></p>'+
-  '<p class="sub">语音、近期对话和获准使用的资料会发送给 OpenAI。Avela 不保存录音，私人手记只在本浏览器。</p></details>'
+async function chooseVoice(control) {
+  if(!person || savingVoice) return
+  control.disabled=true
+  savingVoice=api('learners/voice',{voiceId:control.value})
+  try {
+    voiceId=(await savingVoice).voiceId
+  } catch(err) {
+    const message='音色没保存。'+reason(err)
+    if(currentPanel==='settings' && $('local')) $('local').textContent=message
+    else notice(message)
+  } finally {
+    savingVoice=null
+    if($('voiceId')) {
+      $('voiceId').disabled=false
+      $('voiceId').value=voiceId
+    }
+  }
+}
 function settings() {
+  const select=(id,label,values,value)=>'<label class="preference" for="'+id+'">'+label+'<select id="'+id+'">'+
+    Object.entries(values).map(([k,v])=>'<option value="'+k+'" '+(value===k?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'
+  const toggle=(id,label,checked)=>'<label class="preference private-option">'+label+'<input role="switch" id="'+id+'" type="checkbox" '+(checked?'checked':'')+'></label>'
+  const connect=!ready() && account.mac && account.key==='missing' ? button('configure','填写 API Key','primary') : ''
+  sheet('设置',connect+'<div class="preferences-list">'+
+    (person?select('voiceId',voice?'音色 · 下次通话':'音色',{bailin:'Bailin · 女声',tanyang:'Tanyang · 男声'},voiceId):'')+
+    select('pace','接话节奏',{low:'多等一会儿',medium:'自然接话',high:'尽早接话'},prefs.eagerness)+
+    select('artwork','背景',Object.fromEntries(Object.entries(artwork).map(([k,item])=>[k,item.title])),prefs.scene)+
+    toggle('materials','随堂材料',prefs.materials!==false)+toggle('autoArt','自动配图',prefs.autoArt!==false)+
+    toggle('still','暂停背景动效',prefs.still)+'</div>'+
+    (person?button('notes','私人手记','row','book')+button('journal','教师记忆','row','spark'):'')+
+    button('connectionSettings',ready()?'OpenAI 连接与隐私':'检查连接','row','tune')+
+    '<p id="local" role="status"></p>','settings')
+  if(savingVoice && $('voiceId')) $('voiceId').disabled=true
+}
+function connectionSettings() {
   const status = {
-    keychain:'已存入这台 Mac 的钥匙串', env:account.hosted?'服务已连接':'使用服务端环境变量', missing:'还未配置项目密钥',
-    unavailable:'钥匙串不可用', offline:account.message,checking:'正在连接课堂'
+    keychain:'已存入 Mac 钥匙串', env:account.hosted?'已连接':'使用环境变量', missing:'请先填写 API Key',
+    unavailable:'钥匙串不可用', offline:account.message,checking:'正在连接…'
   }[account.key]
   const editable = account.mac && account.key !== 'env' && !voice && !pending
-  const configure = editable ? button('configure',ready()?'更换项目密钥':'在 Mac 上填写 API Key','primary') +
+  const configure = editable ? button('configure',ready()?'更换密钥':'在 Mac 上填写 API Key','primary')+
     (account.key === 'keychain' ? button('remove','移除密钥') : '') : ''
-  sheet('设置',
-    '<div class="block"><label for="pace">接话节奏</label><select id="pace">'+
-    Object.entries({low:'多等一会儿',medium:'自然接话',high:'尽早接话'}).map(([value,text])=>
-      `<option value="${value}" ${prefs.eagerness === value ? 'selected' : ''}>${text}</option>`).join('')+'</select></div>'+
-    '<details id="appearance"><summary>画面与随堂材料</summary>'+
-    '<div class="block"><label for="artwork">默认布景</label><select id="artwork">'+
-    Object.entries(artwork).map(([key,item])=>'<option value="'+key+'" '+(prefs.scene===key?'selected':'')+'>'+item.title+'</option>').join('')+'</select></div>'+
-    '<label class="private-option"><input role="switch" id="materials" type="checkbox" '+(prefs.materials!==false?'checked':'')+'>随堂教具</label>'+
-    '<label class="private-option"><input role="switch" id="autoArt" type="checkbox" '+(prefs.autoArt!==false?'checked':'')+'>自动配图 · 可预绘两幕，另计费</label>'+
-    '<label class="private-option"><input role="switch" id="still" type="checkbox" '+(prefs.still?'checked':'')+'>暂停背景动效</label></details>'+
-    (person?button('notes','私人手记','row','book')+button('journal','教师记忆','row','spark'):'')+
-    '<details '+(ready()?'':'open')+'><summary>OpenAI 连接</summary><p>'+esc(status)+'</p>'+configure+
+  sheet('OpenAI 连接','<p>'+esc(status)+'</p>'+configure+
     '<p class="sub">'+esc(account.models.live || '')+'　'+esc(account.models.teacher || '')+'</p>'+
-    (ready()?button('check','检查模型访问'):'')+button('refresh','更新状态')+'</details>'+
-    '<p id="local" role="status"></p>'+usageInfo,'settings')
+    (ready()?button('check','检查模型'):'')+button('refresh','刷新')+
+    '<p id="local" role="status"></p><p class="sub">OpenAI 会收到语音、近期对话和你允许使用的资料。Avela 不保存录音。手记只存在当前浏览器。</p>'+
+    (ready()?button('settings','返回设置','row'):'')
+    ,'connection')
 }
 async function changeKey(action) {
   if (voice || pending || !account.mac || account.key === 'env') return
   const current = $('local')
-  current.textContent = '请处理 Mac 上的钥匙串窗口。'
+  current.textContent = '请在 Mac 钥匙串中确认。'
   for (const el of $('inside').querySelectorAll('button')) el.disabled = true
   try {
     const data = await api(action)
     account.key = data.key
     renderConnection()
     if (current.isConnected) {
-      settings()
+      if(ready()) settings()
+      else connectionSettings()
       $('local').textContent = data.changed ? '已更新。' : '未作更改。'
     }
   } catch (error) {
-    if (current.isConnected) { settings(); $('local').textContent = reason(error) }
+    if (current.isConnected) { connectionSettings(); $('local').textContent = reason(error) }
   }
 }
 function chooseGoal() {
   sheet('今天想练什么？',
     '<textarea id="goal" aria-label="今天的目标" maxlength="1200" placeholder="比如，怎么自然地追问一句？">'+esc(goal)+'</textarea>'+
-    (voice?'<p class="sub">通话中直接告诉 Elena。这里的调整下次接通生效。</p>':'')+
+    (voice?'<p class="sub">下次通话生效。</p>':'')+
     button('setGoal','完成','primary'))
 }
 function languages() {
@@ -721,11 +758,19 @@ function openNotes() {
 }
 function addNote(text) {
   if (!text?.trim()) return false
-  const next = [{text,language:prefs.language,date:new Date().toLocaleDateString('zh-CN')},...notes]
+  const next = [{text,language:prefs.language,id:crypto.randomUUID(),createdAt:Date.now(),
+    date:new Date().toLocaleDateString('zh-CN')},...notes]
   if (!save('notes',next)) return false
   notes = next
+  folio.refresh()
   return true
 }
+window.addEventListener('storage',event=>{
+  if(event.key!==prefix+'notes' && event.key!==null)return
+  const latest=read('notes',[])
+  notes=Array.isArray(latest)?latest:[]
+  folio.refresh()
+})
 function noteError() {
   let error = $('noteError')
   if (!error) {
@@ -751,11 +796,14 @@ function recap() {
     (!history.length && !graded?'<p>还没有对话。</p>':'')+
     (lastError ? '<p class="alert">'+esc(lastError)+'</p>' : '')+
     (history.length || receipts ? button('reset',person?'回到今日课堂':'结束并清空对话','primary') : button('close','返回','primary'))+
-    (graded && (history.length || receipts)?'<details id="extras"><summary>更多</summary>':'')+
-    (history.length?'<details id="transcript"><summary>本次对话</summary><div class="notes">'+transcript(history)+'</div></details>':'')+
-    (panel?'<details id="followup"><summary>课后练习与记忆</summary>'+panel+'</details>':'')+
-    (receipts?'<details id="receipts"><summary>本次用量</summary>'+receipts+'</details>':'')+
-    (graded && (history.length || receipts)?'</details>':''),'recap')
+    (panel?'<div id="followup">'+panel+'</div>':'')+
+    '<div class="recap-links">'+(history.length?button('readTranscript','本次对话','','lines'):'')+
+    (receipts?button('readUsage','本次用量'):'')+'</div>','recap')
+  const back=button('recap','返回回顾','row')
+  const openUsage=$('inside').querySelector('[data-act=readUsage]')
+  const openTranscript=$('inside').querySelector('[data-act=readTranscript]')
+  if(openUsage)openUsage.onclick=()=>sheet('本次用量','<div id="receipts">'+receipts+'</div>'+back,'usage')
+  if(openTranscript)openTranscript.onclick=()=>sheet('本次对话','<div id="transcript" class="notes">'+transcript(history)+'</div>'+back,'transcript')
   journal.onRecap()
 }
 function handleVoice(call,event) {
@@ -861,7 +909,10 @@ function start(invitation) {
       if (output>0 && call.teaching && call.withHistory) thread.present({audio:'signal'})
       sound()
     },
-    exchange:(sdp,signal) => api('live',{...params,sdp,...listenFirst && {listenFirst}},signal),
+    exchange:async(sdp,signal) => {
+      if(savingVoice) await savingVoice.catch(()=>{})
+      return api('live',{...params,sdp,voiceId,...listenFirst && {listenFirst}},signal)
+    },
     async lookup(query,signal) {
       if (!allowed()) return
       const {language,intent,memoryRevision}=params
@@ -888,7 +939,7 @@ function talk(byEar=false) {
   renderContent()
   if (!ready()) return settings()
   const summary = [prefs.language,goal].filter(Boolean).join(' · ')
-  sheet(studio.current()?.title || '语音对话','<p class="note">'+esc(studio.current()?.situation || summary)+'</p>'+
+  sheet(studio.current()?.title || '语音对话','<p class="note">'+esc(introLine(studio.current()?.situation || summary))+'</p>'+
     journal.option()+
     button('start',byEar?'接通，先听听':'接通语音','primary','mic',byEar?'listen':''),'connect')
 }
@@ -994,9 +1045,10 @@ const actions = {
     target.textContent='正在检查模型访问…'
     try {
       const {live,teacher}=await api('check')
-      target.textContent='Live · '+live+'　教师 · '+teacher+'。这里只检查模型信息，实际通话需另行接通。'
+      target.textContent='Live · '+live+'　教师 · '+teacher
     } catch (err) {target.textContent=reason(err)} finally {trigger.disabled=false}
   },
+  connectionSettings,recap,
   free:goFree,
   stopComparison:()=>stopComparison(),
   retryOpening:()=>send(true),meetVoice:()=>enterClass(true),meetText:()=>enterClass(false),
@@ -1027,7 +1079,7 @@ const actions = {
     render()
   },
   setLanguage(lang) {
-    if (person && busyClass()) {close();return notice('结束当前交流后就能切换语言。')}
+    if (person && busyClass()) {close();return notice('结束对话后可切换语言。')}
     folio.close()
     const value = lang || $('other').value.trim()
     if (!value) return $('other').focus()
@@ -1051,20 +1103,20 @@ const actions = {
   },
   async refresh() {
     await refresh()
-    if (currentPanel === 'settings' && $('sheet').open) settings()
+    if (currentPanel === 'connection' && $('sheet').open) connectionSettings()
   },
   save() {
     notice(addNote($('line').textContent) ? '已摘入手记' : '未能保存，请检查浏览器存储。')
   },
   saveMemo() {
-    const value = $('memo').value.trim()
-    if (!value) return $('memo').focus()
+    const value = $('memo').value
+    if (!value.trim()) return $('memo').focus()
     if (addNote(value)) openNotes()
     else noteError()
   },
   erase(index) {
     const next = notes.filter((_,i) => i !== Number(index))
-    if (save('notes',next)) { notes = next; openNotes() }
+    if (save('notes',next)) { notes = next; folio.refresh(); openNotes() }
     else noteError()
   },
   finish() {
@@ -1135,6 +1187,7 @@ $('sheet').addEventListener('change',event => {
     renderBackdrop()
     sound()
   }
+  if (event.target.id==='voiceId') void chooseVoice(event.target)
   if (event.target.id === 'pace') {
     prefs.eagerness = event.target.value
     save('preferences',prefs)
