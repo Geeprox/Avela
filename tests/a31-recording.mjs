@@ -42,7 +42,10 @@ export async function recordingClass({page,provider}) {
     await page.getByText('Which train do you want?').waitFor()
     assert(await button.isHidden())
     await answer('The next one.')
-    await button.waitFor()
+    // A 200 response and a visible speaker can both precede decoding.
+    // Exercise the actual ready action even when the first paint says preparing.
+    await page.getByRole('button',{name:'播放 · 站台广播',exact:true}).waitFor()
+    assert(await button.isEnabled())
     assert(turns[1].canOfferClip)
     assert.deepEqual(turns[1].reserveSound,clip)
     assert(requests[1].tools.some(t=>t.name==='offer_recording'))

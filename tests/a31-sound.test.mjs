@@ -102,6 +102,33 @@ test('T4 replaying at a different speed reuses the take, but a changed fact or l
   assert.equal(jobs.length,3)
   room.clear()
 })
+test('T4 delayed decoding keeps play unavailable and cancellation disposes a late buffer',async()=>{
+  const ready=Promise.withResolvers(),stale=Promise.withResolvers()
+  const pending=[ready,stale],states=[]
+  let played=0,disposed=0
+  const track={play(){played++},dispose(){disposed++}}
+  const room=createListening({make:async()=>({data:'compressed'}),render:s=>states.push(s),
+    player:()=>pending.shift().promise})
+  room.direct(clip,room.version())
+  await flush()
+  room.direct('reveal',room.version())
+  assert(states.at(-1).pending)
+  await room.toggle()
+  assert.equal(played,0)
+  ready.resolve(track)
+  await flush()
+  assert.equal(states.at(-1).pending,false)
+  await room.toggle()
+  assert.equal(played,1)
+  room.clear()
+  room.offer(clip)
+  await flush()
+  room.clear()
+  stale.resolve(track)
+  await flush()
+  assert.equal(disposed,2)
+  assert.equal(states.at(-1),null)
+})
 test('T4 repeated Live delegations cannot displace or restart an unanswered recording',async()=>{
   const {room,jobs,screen}=fixture()
   assert(room.offer(clip,true))
