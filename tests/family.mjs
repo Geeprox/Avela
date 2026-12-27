@@ -420,9 +420,23 @@ export async function restartFamily({dir,lock}) {
       }})
     await started.promise
     assert.equal((await post('/api/plan/read',ctx)).review.operation,background.operation)
+    const scoped={...ctx,version:2,operation:background.operation}
+    const status=async (operation=scoped.operation)=> (await post('/api/plan/read',{...scoped,operation})).review
+    assert.deepEqual(await status(),{operation:background.operation,state:'working'})
+    assert.equal(await status(crypto.randomUUID()),undefined)
+    await post('/api/plan',{...scoped,operation:crypto.randomUUID(),intent:'learn',messages:background.messages},'prepare',409)
     await post('/api/plan/cancel',{...ctx,operation:background.operation})
     held.resolve({plan:{focus:'不应写回'}})
     await assert.rejects(resultLater,{status:409})
+    assert.equal((await post('/api/plan/read',ctx)).version,2)
+    assert.deepEqual(await status(),{operation:background.operation,state:'cancelled'})
+    const skipped=crypto.randomUUID()
+    await invoke('/api/plan',{...background,operation:skipped},{plan:async()=>({unchanged:true})})
+    assert.deepEqual(await status(skipped),{operation:skipped,state:'unchanged'})
+    const unsuccessful=crypto.randomUUID()
+    await assert.rejects(invoke('/api/plan',{...background,operation:unsuccessful},
+      {plan:async()=>{throw Object.assign(new Error('暂时无法联系老师。'),{status:503})}}),{status:503})
+    assert.deepEqual(await status(unsuccessful),{operation:unsuccessful,state:'failed'})
     assert.equal((await post('/api/plan/read',ctx)).version,2)
     const id=crypto.randomUUID()
     const archived={skill:'分享经历',basis:'observed',support:'prompted',finding:'在句首帮助下分享了观星经历',

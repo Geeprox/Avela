@@ -220,7 +220,7 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
         }
       }
       if (edge && route==='/api/plan' && !['prepare','finish','failed'].includes(phase)) return fail(403,'请更新 Mac 上的 Avela 连接程序。')
-      const operation=['/api/plan','/api/plan/cancel'].includes(route) ? body.operation : undefined
+      const operation=['/api/plan','/api/plan/cancel','/api/plan/read'].includes(route) ? body.operation : undefined
       if (operation!==undefined && (typeof operation!=='string' || !/^[a-f0-9-]{36}$/.test(operation)))
         return fail(400,'无效的操作标识。')
       if (planning) {
@@ -228,15 +228,24 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
         try {
           const previous=await memories.plan(language)
           review=reviews.scope(person.id,previous.language)
-          if (route==='/api/plan/read') return json(res,200,{...previous,review:review.status(previous.version)})
+          if (route==='/api/plan/read' && operation===undefined)
+            return json(res,200,{...previous,review:review.status(previous.version)})
           if (route==='/api/plan/cancel') {
             if (!operation) return fail(400,'缺少操作标识。')
             review.cancel(operation)
             return json(res,200,{ok:true})
           }
           if (!useMemory) return fail(400,'请先开启教师记忆。')
-          if (operation && previous.version===version+1 && [previous.plan,previous.study].some(
-            item=>item?.operation===operation && item.fromVersion===version)) {
+          const committed=operation && previous.version===version+1 && [previous.plan,previous.study].some(
+            item=>item?.operation===operation && item.fromVersion===version)
+          if (route==='/api/plan/read') {
+            if (!Number.isSafeInteger(version) || version<0) return fail(400,'缺少原计划版本。')
+            await memories.current(revision)
+            const receipt=review.status(version,body)
+            const current=receipt?.state==='saved' ? committed : previous.version===version
+            return json(res,200,{...previous,review:current ? receipt : undefined})
+          }
+          if (committed) {
             await memories.current(revision)
             return json(res,200,{record:previous,replayed:true,phase})
           }
@@ -326,6 +335,8 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
           prior=scopeLesson(available,body)
         }
         if (planning && prior.version!==version) return fail(409,'计划已更新，请重新打开。')
+        if (planning && !job && review.status(version,{memoryRevision:revision})?.state==='working')
+          return fail(409,'上一段交流还在整理中，请稍后再试。')
         async function commitPlan(plan,unchanged) {
           if (job) review.confirm(body,session,{committing:true})
           if (unchanged) {

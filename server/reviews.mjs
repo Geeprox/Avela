@@ -35,9 +35,11 @@ export function createReviews() {
     const group = scopeFor(id,language)
     const key = operation => group + ':' + operation
     return {
-      status(version) {
-        const job=active.get(group)
-        if (job?.version===version) return {operation:job.operation,state:job.state}
+      status(version,{operation,memoryRevision}={}) {
+        const job=operation===undefined ? active.get(group) : work.get(key(operation))
+        if (!job?.operation || job.version!==version) return
+        if (memoryRevision!==undefined && job.memoryRevision!==memoryRevision) return
+        return {operation:job.operation,state:job.state}
       },
       start({operation,version,memoryRevision,firstReview},session,cancel) {
         const old=work.get(key(operation))

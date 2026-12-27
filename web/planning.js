@@ -2,6 +2,7 @@ import {journeyView,journalSource,classroomPairs} from './journey.js'
 import {revisitBasis} from './evidence.js'
 
 const $ = id=>document.getElementById(id)
+const reviewInterval=1800
 const signature=({language,memoryRevision,messages,comparison,studyId,stopComparison,intent,goal})=>
   JSON.stringify([language,memoryRevision,messages.filter(m=>m.role==='user'),comparison,studyId,stopComparison,intent,goal])
 const allowed=({intent,stopComparison})=>intent!=='free' && !stopComparison
@@ -9,7 +10,7 @@ const studyActions={proposed:['accept','discard'],active:['save','pause','discar
 export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,receipt,stage,reload,begin,refreshHome}) {
   const {sheet,esc,button,notice,close}=ui
   const channel=person && typeof BroadcastChannel==='function' ? new BroadcastChannel('avela.plan.'+person.id) : null
-  let record,task,unchanged=false,processed='',issue='',generation=0,tab='plan',poll
+  let record,task,retry,unchanged=false,processed='',issue='',generation=0,tab='plan',poll
   const queued=[]
   let archive,selection,drawnRevision,receiptText=''
   const visible=()=> $('sheet').open && $('sheet').dataset.panel==='journey'
@@ -26,13 +27,22 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
   function announce() {
     if (record) channel?.postMessage({language:record.language,version:record.version})
   }
+  function canRetry(input) {
+    return retry && retry.version===current()?.version && input.intent==='learn' &&
+      retry.key===signature(input) && (retry.first ? firstReview?.() : record.automatic)
+  }
+  function unconfirmed() {
+    return '<p class="alert" role="alert">还没收到整理结果。</p>'+button('checkReview','核对进度')+button('cancelPlan','停止整理')
+  }
   function summary() {
     const input=lesson()
     if (!person || input.memoryRevision===null || input.intent==='free') return ''
     if (!input.messages.some(m=>m.role==='user' && m.text.trim()))
       return ''
-    if (task) return '<div class="course-note" role="status">Elena 正在整理反馈…</div>'+
-      (task.background?button('cancelPlan','停止整理'):'')
+    if (task?.check) return unconfirmed()
+    if (task || record?.review?.state==='working') return '<div class="course-note" role="status">Elena 正在整理反馈…</div>'+
+      (!task || task.background?button('cancelPlan','停止整理'):'')
+    if (canRetry(input)) return '<p class="alert">'+esc(issue)+'</p>'+button('retryReview','再试一次')
     if (issue) return '<p class="alert">'+esc(issue)+'</p>'+button('evaluate','重新评估')
     const progress=current()
     const p=progress?.plan
@@ -56,6 +66,7 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
   }
   function draw(problem=issue) {
     if (task?.study) return panel('<p role="status">正在更新比较…</p>')
+    if (task?.check) return panel(unconfirmed())
     if (task || record?.review?.state==='working') return panel('<p role="status">'+(task && !task.design?'正在更新…':'Elena 正在备课…')+'</p>'+
       button('cancelPlan',task && !task.background?'停止等待':'停止整理'))
     if (!active()) return panel('<p>暂未使用个人记录。</p>'+button('journal','教师记忆'))
@@ -90,7 +101,9 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
       }).catch(()=>notice('未确认停止，请核对最新进度。'))
     }
     if (!leaving || !task?.background) task?.controller.abort()
+    task?.check?.()
     task=record=null
+    retry=null
     issue=processed=''
     queued.length=0
   }
@@ -111,7 +124,7 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
       const data=await read(language)
       if (stamp!==generation || language!==lesson().language || memoryRevision!==lesson().memoryRevision) return
       record=data
-      if (data.review?.state==='working') poll=setTimeout(sync,1800)
+      if (data.review?.state==='working') poll=setTimeout(sync,reviewInterval)
       else if (data.review?.state==='failed') issue='上次整理没有完成，原有进度已保留。'
       notify()
       if (visible()) draw()
@@ -314,7 +327,50 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
       announce()
     }
     processed=issue=''
+    retry=null
     return defer
+  }
+  async function recover(job,query,failure) {
+    const {signal}=job.controller
+    const {version,operation}=query
+    while (job===task && !signal.aborted) {
+      let state
+      try {
+        state=await api('plan/read',query,signal)
+      } catch(err) {
+        if (signal.aborted || err.status && err.status<500) throw err
+      }
+      if (job!==task || signal.aborted) return
+      if (state) {
+        const {review,...saved}=state
+        const committed=saved.version===version+1 && [saved.plan,saved.study].some(
+          item=>item?.operation===operation && item.fromVersion===version)
+        if (committed) return {record:saved}
+        if (saved.version!==version) throw {status:409,safeMessage:'进度已更新，请重新打开。'}
+        if (review?.operation===operation) {
+          if (review.state==='failed') {
+            job.failed=true
+            throw failure
+          }
+          if (review.state==='cancelled') queued.length=0
+          if (review.state==='unchanged' || review.state==='cancelled') return {record:saved}
+          if (review.state==='working') {
+            await new Promise(done=>setTimeout(done,reviewInterval))
+            continue
+          }
+        }
+      }
+      await new Promise(done=>{
+        job.check=done
+        notify()
+        if (visible()) draw()
+      })
+      delete job.check
+      if (task===job) {
+        notify()
+        if (visible()) draw()
+      }
+    }
   }
   async function run(op,{evidenceId,correction,review}={}) {
     const auto=!!review
@@ -341,6 +397,7 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
     }
     const background=auto && input.intent==='learn' && input.messages.some(m=>m.role==='user')
     task={controller,key:signature(input),design:op==='design' || op==='correct',background,language:input.language,comparison:input.comparison}
+    retry=null
     issue=''
     clearHistory()
     ++generation
@@ -382,10 +439,15 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
         try {
           result=await api('plan',{...input,firstReview:first||undefined,version:previous.version,auto,operation,background},signal)
         } catch(err) {
-          if (signal.aborted || (err.status && err.status<500)) throw err
-          const current=await read(language,signal)
-          if (![current.plan,current.study].some(item=>item?.operation===operation && item.fromVersion===previous.version)) throw err
-          result={record:current}
+          if (signal.aborted || task?.controller!==controller || err.status===409) throw err
+          if (background) {
+            result=await recover(task,{language,operation,version:previous.version,memoryRevision},err)
+          } else {
+            if (err.status && err.status<500) throw err
+            const current=await read(language,signal)
+            if (![current.plan,current.study].some(item=>item?.operation===operation && item.fromVersion===previous.version)) throw err
+            result={record:current}
+          }
         }
         if (signal.aborted || task?.controller!==controller) return
         record=result.record
@@ -401,6 +463,8 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
     } catch(err) {
       if (signal.aborted || task?.controller!==controller) return
       issue=error(err)
+      if (background && task.failed && task.key===signature(lesson()))
+        retry={key:task.key,version:record.version,first:record.version===0 && input.firstReview===true}
       if (err.status===409) {queued.length=0;record=null;await reload()}
       if (!$('sheet').open) notice('课程未更新。'+issue)
     } finally {
@@ -432,7 +496,7 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
     if (!person || !ready() || busy() || input.memoryRevision===null || input.intent==='free') return
     if (!saved && !input.messages.some(m=>m.role==='user' && m.text.trim())) return
     const key=signature(input)
-    if (key===processed || task?.key===key || queued.some(q=>q.key===key)) return
+    if (key===processed || retry?.key===key || task?.key===key || queued.some(q=>q.key===key)) return
     const first=input.intent==='learn' && record?.version===0 && firstReview?.() && input.messages.some(m=>m.role==='user')
     if (!current()?.automatic && !first) return
     queued.push({key,input:first?{...input,firstReview:true}:input})
@@ -455,6 +519,13 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
         return begin()
       },
       evaluate:()=>{if (!ready()) return ui.settings();tab='plan';run('design')},
+      checkReview:()=>task?.check?.(),
+      retryReview() {
+        const input=lesson()
+        if (busy() || task || !canRetry(input)) return
+        if (!ready()) return ui.settings()
+        return run('design',{review:{...input,firstReview:retry.first}})
+      },
       savePlan:()=>run('save'),designPlan:()=>run(ready()?'design':'connect'),
       correctProfile:()=>panel('<label for="correction">哪里和你的感受不一样？</label><textarea id="correction" maxlength="900" placeholder="比如，我听懂了，只是担心追问太私人。"></textarea>'+
         button('submitCorrection','按说明调整课程','primary')+button('profile','返回')),
