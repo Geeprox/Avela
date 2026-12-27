@@ -129,6 +129,22 @@ export class Thread {
     this.boundary = this.entries.length
   }
 
+  spokenReply() {
+    if (!this.fragments?.length || this.entries.at(-1)?.role!=='user') return
+    let lead=''
+    const parts=[]
+    for (let i=this.entries.length-1;i>=this.boundary;i--) {
+      const item=this.entries[i]
+      if (!item.voice || item.rolePlay!==this.rolePlay || item.language!==this.spokenLanguage) break
+      if (item.role==='assistant') {
+        lead=item.text.trim()
+        break
+      }
+      if (item.text.trim()) parts.push(item.text.trim())
+    }
+    if (parts.length) return {lead,reply:parts.reverse().join('\n')}
+  }
+
   present(observation) {
     const item=this.fragments?.at(-1)
     const latest=this.entries.at(-1)

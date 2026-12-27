@@ -317,17 +317,19 @@ function activity() {
   $('talk').classList.toggle('speaking',!!voice?.user)
   $('moment').classList.toggle('playing',!!voice?.assistant || !$('sample').paused)
   $('resume').hidden = !voice?.blocked
-  const states = {requesting:'等待麦克风授权',connecting:'正在连接 Elena',closing:'正在结束'}
+  const states = {requesting:'等待麦克风授权',connecting:voice?.media?'正在接通声音 · 麦克风静音':'正在连接 Elena · 麦克风静音',closing:'正在结束'}
   let status = pending ? 'Elena 正在回复' : ''
+  let clock=''
   if (voice) {
     status = states[voice.phase]
     if (voice.phase === 'active') {
       const seconds = Math.floor((performance.now()-voice.began)/1000)
-      const clock = [Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':')
-      status = (voice.muted ? '已静音' : voice.user ? '正在收音' : voice.assistant ? 'Elena 在说话' : voice.busy ? '正在思考' : '麦克风已开') + '  ·  ' + clock
+      clock = [Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':')
+      status = voice.muted ? '已静音' : voice.user ? '正在收音' : voice.assistant ? 'Elena 在说话' : voice.busy ? '正在思考' : '麦克风已开'
     }
   }
-  if ($('status').textContent !== status) $('status').textContent = status || ''
+  if ($('statusText').textContent !== status) $('statusText').textContent = status || ''
+  if ($('elapsed').textContent!==clock) $('elapsed').textContent=clock
 }
 function transcript(items) {
   return items.map(item =>
@@ -387,16 +389,21 @@ function renderContent(forceBottom=true) {
   const withoutSpeech=!captions && (!!voice || items.some(item=>item.voice))
   const invitation = (!latest || thread.startingRolePlay && !transcriptMode) && !voice && !preview
   const hide=!invitation && !preview && withoutSpeech && (!!voice || latest?.voice)
+  const exchange=voice?.phase==='active' && voice.teaching && !transcriptMode && captions ? thread.spokenReply() : undefined
+  const lead=exchange?.lead || ''
+  const words=exchange?.reply || latest?.text || ''
+  if ($('lead').textContent!==lead) $('lead').textContent=lead
   const past = transcriptMode ? transcript(items.slice(0,-1).filter(item=>captions || !item.voice)) : ''
   if (past !== renderedPast) {
     $('history').innerHTML = past
     renderedPast = past
   }
   $('speaker').textContent = !invitation && !preview && latest?.role === 'user' ? '我' : 'Elena'
-  $('role').textContent = preview ? '英语原声 · 预录' : (studio.current() && (invitation?'情境练习':studio.current().title)) ||
+  $('role').textContent = preview ? '英语原声 · 预录' : !invitation && latest?.role==='user' ?
+    (latest.voice?'语音转写':prefs.language) : (studio.current() && (invitation?'情境练习':studio.current().title)) ||
     ({learn:prefs.language+' · 私人教师',free:'只聊天'}[mode] || 'AI 私人教师')
   $('moment').classList.toggle('welcome',invitation && view === 'film')
-  $('moment').classList.toggle('compact',!preview && (latest?.text.length > 115 || prefs.language === '日语'))
+  $('moment').classList.toggle('compact',!preview && (words.length > 115 || prefs.language === '日语'))
   const line = $('line'), sub = $('translation')
   const hint=!invitation && !preview && !hide && !voice && !pending && mode==='learn' && thread.hintOffer
   if (markedOffer!==hint) {
@@ -431,7 +438,7 @@ function renderContent(forceBottom=true) {
     tools += button('goal',goal?'修改目标':'定个目标','','edit')
     tools += practice.link(true) + button('journal',journal.label(),'','book')
   } else {
-    if (!hint) line.textContent = latest?.text || ''
+    if (!hint) line.textContent = words
     if (voice || withoutSpeech) tools += button('captions',captions?'隐藏字幕':'显示字幕','','captions')
     if (!voice && !pending && thread.offersListening) tools+=button('listenFirst','先听听','active','headset')
     if (latest && !hide) tools += button('save','摘入手记','','bookmark')
@@ -711,7 +718,7 @@ function handleVoice(call,event) {
     clearInterval(tick)
     voice = null
     if (!call.began && !call.next) call.restore?.()
-    if (call.began || event.confirmed) thread.receipts.push({
+    if (call.began || call.media || event.confirmed) thread.receipts.push({
       title:event.confirmed ? '语音 · 服务端已结束' : '语音 · 未收到结束回执', usage:event.usage
     })
     lastError = event.message || ''
@@ -734,6 +741,7 @@ function handleVoice(call,event) {
     controls()
     renderContent()
   } else {
+    if (event.type === 'media') call.media = true
     if (event.type === 'speaking') call[event.role] = event.active
     if (event.type === 'busy') call.busy = event.value
     if (event.type === 'blocked') {
@@ -976,7 +984,7 @@ const actions = {
     if (currentPanel === 'settings' && $('sheet').open) settings()
   },
   save() {
-    notice(addNote(thread.entries.at(-1)?.text) ? '已摘入手记' : '未能保存，请检查浏览器存储。')
+    notice(addNote($('line').textContent) ? '已摘入手记' : '未能保存，请检查浏览器存储。')
   },
   saveMemo() {
     const value = $('memo').value.trim()

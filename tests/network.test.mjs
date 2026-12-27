@@ -2,10 +2,77 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {createServer} from 'node:http'
-import {transport,macFetch,loopbackProxy} from '../deploy/network.mjs'
+import {transport,macFetch,loopbackProxy,throughProxy} from '../deploy/network.mjs'
 import {createProvider} from '../server/provider.mjs'
+import {PassThrough} from 'node:stream'
+import {EventEmitter} from 'node:events'
 
-test('隧道连接被本机代理拒绝时明确指出故障位置，不转发课堂请求和密钥，不重投', {skip:process.platform!=='darwin'}, async t=>{
+const endpoint='https://api.openai.com/v1/live/sessions'
+const proxyAddress='http://127.0.0.1:1234'
+function wire(frames) {
+  const seen=[],times=[]
+  const execute=(cmd,args,options)=>{
+    const attempt=seen.length
+    assert.equal(args[args.indexOf('--proxy')+1],proxyAddress)
+    assert(!JSON.stringify([args,options.env]).includes('private'))
+    seen.push(args.at(-1))
+    const process=Object.assign(new EventEmitter(),{stdout:new PassThrough(),stdin:new PassThrough(),
+      stdio:[,,,new PassThrough()]})
+    queueMicrotask(()=>{
+      const [code,info,body='']=frames[attempt]
+      process.stdout.end(body+'\n'+info)
+      process.emit('close',code)
+    })
+    return process
+  }
+  const request=(url=endpoint,signal,observe=()=>{})=>throughProxy(
+    url,{method:'POST',body:'private',signal,headers:{Authorization:'Bearer private'}},proxyAddress,
+    {execute,measure:info=>{times.push(info);observe()}})
+  return {request,seen,times}
+}
+const refused=[56,'503 000 0 0.000212 0.000000 0.000000 5.094104']
+const connected=[0,'200 201 7 0.000321 0.302110 0.725303 0.730141','{"sdp":"private"}']
+
+test('a Live session crosses two transient tunnel refusals and one upload over the same proxy',async()=>{
+  const {request,seen,times}=wire([refused,refused,connected])
+  const answer=await request()
+  assert.equal(answer.status,201)
+  assert.deepEqual(await answer.json(),{sdp:'private'})
+  assert.deepEqual(seen,[endpoint,endpoint,endpoint])
+  assert.equal(times.length,3)
+  assert.equal(times.at(-1).tlsMs,302)
+  assert.equal(times.at(-1).firstByteMs,725)
+  assert.equal(times.at(-1).totalMs,730)
+  assert(!JSON.stringify(times).includes('private'))
+})
+
+test('do not resend any response, ambiguous failure, partial upload, policy rejection or ordinary lesson',async()=>{
+  for(const [code,info] of [[56,'503 000 1'],[56,'503 503 0'],[56,'407 000 0'],[56,'403 000 0'],
+    [28,'503 000 0'],[56,'000 000 0'],[56,'200 000 0'],[56,'garbage']]) {
+    const {request,seen}=wire([[code,info+' 0.000100 0.000000 0.000000 1.100000'],connected])
+    await assert.rejects(request())
+    assert.equal(seen.length,1)
+  }
+  const service=wire([[0,'200 503 7 0.000102 0.233333 0.722222 0.733333'],connected])
+  assert.equal((await service.request()).status,503)
+  assert.equal(service.seen.length,1)
+  for (const url of ['https://api.openai.com/v1/responses','https://api.openai.com/v1/images/edits']) {
+    const {request,seen}=wire([refused,connected])
+    await assert.rejects(request(url),{code:'AVELA_TUNNEL_REFUSED'})
+    assert.equal(seen.length,1)
+  }
+})
+
+test('Live tunnel recovery is bounded and cancellation wins',async()=>{
+  const {request,seen}=wire([refused,refused,refused,connected])
+  await assert.rejects(request(),{code:'AVELA_TUNNEL_REFUSED'})
+  assert.equal(seen.length,3)
+  const cancelled=wire([refused,connected]), controller=new AbortController()
+  await assert.rejects(cancelled.request(endpoint,controller.signal,()=>controller.abort()),{name:'AbortError'})
+  assert.equal(cancelled.seen.length,1)
+})
+
+test('单次隧道拒绝不上传正文，只有 Live 的临时故障允许在原代理重新建连', {skip:process.platform!=='darwin'}, async t=>{
   const proxy=createServer()
   const attempts=[]
   proxy.on('connect',(req,socket,head)=>{
@@ -21,6 +88,9 @@ test('隧道连接被本机代理拒绝时明确指出故障位置，不转发�
   assert.deepEqual(attempts,[{method:'CONNECT',credentials:undefined,bytes:0}])
   assert.deepEqual(await teacher.connectivity(new AbortController().signal),{reachable:false,proxy:true})
   assert.equal(attempts.length,2)
+  const live=createProvider({fetchImpl:(url,options)=>throughProxy(url,options,address)})
+  await assert.rejects(live.live({sdp:'test-offer'},'synthetic-key'),{status:503})
+  assert.deepEqual(attempts.slice(2),Array(3).fill({method:'CONNECT',credentials:undefined,bytes:0}))
 })
 
 test('模型服务自身拒绝请求或连接状态未知时，不误报代理故障',async()=>{

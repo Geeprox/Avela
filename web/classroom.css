@@ -39,6 +39,22 @@ nav button[aria-pressed=true] { background:#f8f4e9; color:#1b221f; box-shadow:0 
 .tools button:first-child { font-size:15px }
 #content { align-self:end; padding:0 var(--side) clamp(12px,5.2vh,68px); display:flex; flex-direction:column; max-height:100%; overflow-y:auto; scrollbar-width:thin; scrollbar-color:#eee4 transparent }
 #moment,#history { width:min(48vw,805px) }
+#lead {
+  margin:0 0 clamp(22px,4vh,43px); position:relative; color:#f5ead9e0;
+  font:italic 400 clamp(21px,2vw,34px)/1.37 var(--serif);
+  text-shadow:0 2px 14px #060f14a8; text-wrap:balance; overflow-wrap:anywhere;
+}
+#lead:empty { display:none }
+#lead:before {
+  content:"“"; position:absolute; inset-inline-end:calc(100% + .14em); top:-.08em;
+  font:400 1.62em/1 var(--serif); color:#ffda97c9;
+}
+#lead:dir(rtl):before { content:"”" }
+#studio:not(.quiet) #lead:not(:empty) { animation:handoff .4s cubic-bezier(.2,.65,.2,1) }
+@keyframes handoff { from { opacity:.55; transform:translateY(8px) } }
+@media(max-width:620px) {
+  #lead { margin-bottom:16px; font-size:18px }
+}
 .speaker { gap:11px; margin-bottom:19px; color:var(--gold); font-weight:600; font-size:13px; letter-spacing:2.8px; text-transform:uppercase }
 .speaker .role { font-size:12px; letter-spacing:1px; color:#e3dfd4b8; font-weight:400; border-left:1px solid #fff4; padding-left:13px; line-height:1 }
 .wave { display:flex; height:20px; align-items:center; gap:3px }
@@ -226,6 +242,8 @@ footer { height:117px }
 [hidden] { display:none!important }
 #language { display:block; max-width:7em; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:1.45 }
 #statusbar { position:absolute; display:flex; flex-direction:column; align-items:center; left:50%; top:85px; transform:translateX(-50%); pointer-events:none; z-index:1 }
+#status:has(#statusText:empty) { display:none }
+#elapsed:not(:empty):before { content:"  ·  "; white-space:pre }
 #status:not(:empty), #resume { padding:6px 14px; border-radius:24px; background:#0a1514ca; font-size:13px; letter-spacing:.06em; color:#f7e8cd; font-variant-numeric:tabular-nums; width:max-content }
 #resume { pointer-events:auto; color:#222; background:var(--gold); margin-bottom:6px }
 #content { scrollbar-width:none; overscroll-behavior:contain }

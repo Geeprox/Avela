@@ -20,6 +20,7 @@ import {arrivalClassroom} from './a16-arrival.mjs'
 import {listeningClassroom} from './a17-listening.mjs'
 import {speechTransition} from './a18-transition.mjs'
 import {marginClass} from './a20-margin.mjs'
+import {liveTurn} from './a21-turn.mjs'
 import {recoverReview} from './a19-recovery.mjs'
 
 const home = os.homedir(), root = fs.realpathSync(fileURLToPath(new URL('..',import.meta.url)))
@@ -37,7 +38,8 @@ const listeningOnly=process.argv.includes('--listening-only')
 const transitionOnly=process.argv.includes('--transition-only')
 const recoveryOnly=process.argv.includes('--recovery-only')
 const marginOnly=process.argv.includes('--margin-only')
-const arrivalOnly=marginOnly || recoveryOnly || transitionOnly || listeningOnly || process.argv.includes('--arrival-only')
+const turnOnly=process.argv.includes('--turn-only')
+const arrivalOnly=turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly || process.argv.includes('--arrival-only')
 const data = {root,tool:'Playwright Chromium '+platform,purpose:'Classroom arrival, continuity, consent, correction and WebRTC',
   reproduce:'node tests/browser.mjs '+process.argv.slice(2).join(' '),created:new Date().toISOString(),status:'running',
   retain:'manifest only; release screenshots in docs',artifacts:'ephemeral Chromium profile, synthetic teacher-fixture.sqlite removed after server close'}
@@ -225,6 +227,9 @@ try {
     const act = (a,scope='')=>page.locator(scope+' [data-act="'+a+'"]:visible').first().click()
     const close = ()=>page.keyboard.press('Escape')
     async function meet() {
+      if (!listeningOnly && !transitionOnly && !recoveryOnly && !marginOnly) data.turn=await liveTurn({page,peer,provider,
+        preview:process.argv.includes('--a21-preview') && path.join(root,'docs','a21-turn.jpg')})
+      if (turnOnly) return
       if (!listeningOnly && !transitionOnly && !recoveryOnly) data.margin=await marginClass({page,provider,
         preview:process.argv.includes('--a20-preview') && path.join(root,'docs','a20-margin.jpg')})
       if (marginOnly) return
@@ -410,7 +415,7 @@ try {
   }
   assert.deepEqual(errors,[])
   data.status = 'passed'
-  data.checks = marginOnly ? 'optional teacher hint, draft, disclosure and reply' : recoveryOnly ? 'review recovery, retry, permission and cancellation' : transitionOnly ? 'writing to listening, permission, recovery and disclosure' : listeningOnly ? 'listening conditions through next lesson' : arrivalOnly ? 'optional hint, review recovery, voice invitation, listening, context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, writing to listening and back, optional hint, notes, receipt, restart'
+  data.checks = turnOnly ? 'Live reply across pauses, overlapping speech, view changes and hidden captions' : marginOnly ? 'optional teacher hint, draft, disclosure and reply' : recoveryOnly ? 'review recovery, retry, permission and cancellation' : transitionOnly ? 'writing to listening, permission, recovery and disclosure' : listeningOnly ? 'listening conditions through next lesson' : arrivalOnly ? 'Live reply, optional hint, review recovery, voice invitation, listening, context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, writing to listening and back, Live reply, optional hint, notes, receipt, restart'
 } catch (err) {
   data.status = 'failed'
   if (!browser) console.error(err.stack?.split('\n').filter(s=>s.includes('[err]')).slice(-6).map(s=>s.slice(0,280)))

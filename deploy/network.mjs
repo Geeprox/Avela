@@ -14,12 +14,12 @@ export function loopbackProxy(settings) {
 
 // macOS curl reads the headers and body on separate anonymous pipes. No secret,
 // dialog text or image goes to argv, environment, a temporary file or a log.
-export async function transport(url,options,execute=spawn,proxy) {
+export async function transport(url,options,execute=spawn,proxy,measure) {
   const input=new Request(url,options)
   const headers=Array.from(input.headers,([name,value])=>name+': '+value+'\n').join('')
   const body=input.body && Buffer.from(await input.arrayBuffer())
   const args=['-q','--silent','--connect-timeout','10','--max-time','190','--proto','=https',
-    '--header','@-','--write-out','\n%{http_connect} %{response_code} %{size_upload}','--request',input.method]
+    '--header','@-','--write-out','\n%{http_connect} %{response_code} %{size_upload} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}','--request',input.method]
   if (proxy) args.push('--proxy',proxy)
   if (body) args.push('--data-binary','@/dev/fd/3')
   args.push('--url',input.url)
@@ -41,11 +41,16 @@ export async function transport(url,options,execute=spawn,proxy) {
       const end=response.lastIndexOf(10)
       if (end<0) return fail()
       const info=response.subarray(end+1).toString()
-      if (proxy && code===56 && /^[45]\d{2} 000 0$/.test(info))
-        return reject(Object.assign(new Error('Proxy refused tunnel'),{code:'AVELA_TUNNEL_REFUSED'}))
-      const match=/^\d{3} ([2-5]\d{2}) \d+$/.exec(info)
-      if (code!==0 || !match) return fail()
-      const status=Number(match[1])
+      if (!/^\d{3} \d{3} \d+(?: \d+\.\d+){4}$/.test(info)) return fail()
+      const [tunnel,status,uploaded,tcp,tls,firstByte,total]=info.split(' ').map(Number)
+      const refused=proxy && code===56 && tunnel>=400 && tunnel<=599 && status===0 && uploaded===0 && tls===0
+      if (measure) {
+        const ms=value=>Math.round(value*1000)
+        measure({tunnel,status,uploaded,tcpMs:ms(tcp),tlsMs:ms(tls),firstByteMs:ms(firstByte),totalMs:ms(total)})
+      }
+      if (refused)
+        return reject(Object.assign(new Error('Proxy refused tunnel'),{code:'AVELA_TUNNEL_REFUSED',tunnel}))
+      if (code!==0 || status<200 || status>=600) return fail()
       // Live creates a session with 201, while Responses and Images return 200.
       const hasBody=status<300 && status!==204 && status!==205
       resolve(new Response(hasBody?response.subarray(0,end):null,{status}))
@@ -59,11 +64,25 @@ export async function transport(url,options,execute=spawn,proxy) {
   })
 }
 
+export async function throughProxy(url,options,proxy,{execute,measure}={}) {
+  const live=proxy && url==='https://api.openai.com/v1/live/sessions' &&
+    options.method==='POST' && typeof options.body==='string'
+  for (let attempt=1;;attempt++) {
+    options.signal?.throwIfAborted()
+    try {
+      return await transport(url,options,execute,proxy,measure)
+    } catch (error) {
+      if (!live || attempt>=3 || error.code!=='AVELA_TUNNEL_REFUSED' ||
+          ![502,503,504].includes(error.tunnel)) throw error
+    }
+  }
+}
+
 export function macFetch() {
   if (process.platform!=='darwin') return globalThis.fetch
   return async (url,options)=>{
     if (new URL(url).origin!=='https://api.openai.com') throw new Error('Unexpected model host')
     const {stdout}=await run('/usr/sbin/scutil',['--proxy'],{encoding:'utf8',timeout:2500})
-    return transport(url,options,spawn,loopbackProxy(stdout))
+    return throughProxy(url,options,loopbackProxy(stdout))
   }
 }

@@ -39,7 +39,7 @@
  </header>
  <div id="statusbar">
    <button id="resume" data-act="resume" data-icon="play" hidden>恢复声音</button>
-   <span id="status" role="status"></span>
+   <span id="status"><span id="statusText" role="status"></span><span id="elapsed" aria-hidden="true"></span></span>
  </div>
  <div id="content">
    <section id="bookControls" hidden aria-label="随堂本">
@@ -53,6 +53,7 @@
    </section>
    <div id="history" aria-label="本次对话"></div>
    <article id="moment">
+    <blockquote id="lead" dir="auto" aria-label="Elena"></blockquote>
     <div class="speaker"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span id="speaker">Elena</span><span class="role" id="role">AI 私人教师</span></div>
     <h1 id="line" dir="auto"></h1>
     <p id="marginNote" dir="auto" role="status" aria-atomic="true"></p>

@@ -83,6 +83,34 @@ test('waits for session.started and keeps the original timestamped fragments', a
   assert.deepEqual(of('busy').map(e => e.value), [true, false])
 })
 
+test('microphone sends silence through startup, including the interval after SDP and before confirmation',async t=>{
+  const ready=Promise.withResolvers()
+  const answer=Promise.withResolvers()
+  const {voice,peer,mic,receive,of}=setup(t,{exchange:()=>{ready.resolve();return answer.promise}})
+  const starting=voice.start()
+  await ready.promise
+  assert.equal(peer.track,mic)
+  assert.equal(mic.enabled,false)
+  answer.resolve({sdp:'answer'})
+  await starting
+  assert.equal(mic.enabled,false)
+  receive({type:'session.started'})
+  assert(mic.enabled)
+  voice.mute(true)
+  receive({type:'session.started'})
+  assert.equal(mic.enabled,false)
+  assert.equal(of('state').filter(s=>s.value==='active').length,1)
+})
+
+test('cancelled microphone is never re-enabled by a late session start',async t=>{
+  const {voice,mic,receive}=setup(t)
+  await voice.start()
+  voice.end()
+  receive({type:'session.started'})
+  assert(mic.stopped)
+  assert.equal(mic.enabled,false)
+})
+
 test('muting silences the local track immediately and tracks server acknowledgments', async t => {
   t.mock.timers.enable({apis: ['setTimeout']})
   const {voice, sent, mic, receive, of} = setup(t)
@@ -266,6 +294,33 @@ test('missing session.started times out even when SDP completes', async t => {
   t.mock.timers.tick(35_001)
   assert.equal(mic.stopped, true)
   assert.equal(of('end')[0].confirmed, false)
+  assert.equal(of('media').length,1)
+  assert.match(of('end')[0].message,/语音会话已创建/)
+  assert.equal(of('state').some(s=>s.value==='active'),false)
+})
+
+test('a lost microphone cannot create a remote session',async t=>{
+  const exchange=t.mock.fn()
+  const {voice,mic,of}=setup(t,{exchange})
+  mic.readyState='ended'
+  await voice.start()
+  assert.equal(exchange.mock.callCount(),0)
+  assert(mic.stopped)
+  assert.match(of('end')[0].message,/麦克风/)
+})
+
+test('a failed media path after the only answer does not trigger a second exchange or enable speech',async t=>{
+  const exchange=t.mock.fn(async()=>({sdp:'answer'}))
+  const {voice,mic,peer,channel,of,receive}=setup(t,{exchange})
+  await voice.start()
+  peer.connectionState='failed'
+  peer.dispatchEvent(new Event('connectionstatechange'))
+  channel.dispatchEvent(new Event('close'))
+  receive({type:'session.started'})
+  assert.equal(of('end').length,1)
+  assert.equal(exchange.mock.callCount(),1)
+  assert.match(of('end')[0].message,/语音会话已创建/)
+  assert(mic.stopped && !mic.enabled)
 })
 
 test('page dismissal immediately releases tracks and ignores a delayed rejection from autoplay', async t => {

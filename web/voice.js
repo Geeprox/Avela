@@ -1,4 +1,5 @@
 const interrupted = '语音连接已断开，未收到最终用量。'
+const mediaFailed = '语音会话已创建，但声音没接通。可以继续打字。'
 const closeReason = {
   expired: '这次语音已到时，可以重新开始。',
   content: '语音服务已结束本次对话。',
@@ -54,6 +55,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
   const billedResponses = new Set()
   const speakers = {user: false, assistant: false}
   let state = 'idle'
+  let answered = false
   let peer, channel, microphone, remote
   let deadline, meter, muteDeadline
   let muted = false, blocked = false, command = 0, pendingMute
@@ -119,6 +121,10 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
     channel?.close()
     peer?.close()
     onEvent({type: 'end', confirmed: !!receipt, message, usage: receipt?.usage})
+  }
+
+  function disconnected() {
+    finish(state==='connecting' && answered ? mediaFailed : interrupted)
   }
 
   function send(event) {
@@ -266,6 +272,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
     if (state === 'connecting') {
       if (type === 'session.started') {
         clearTimeout(deadline)
+        for (const track of microphone.getAudioTracks()) track.enabled = !muted
         transition('active')
         levels()
       } else if (type === 'error') finish('语音服务无法启动，请检查模型设置。')
@@ -311,12 +318,15 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
       const stream = await navigator.mediaDevices.getUserMedia({audio: true})
       if (signal.aborted) return stream.getTracks().forEach(track => track.stop())
       microphone = stream
+      const tracks = stream.getAudioTracks()
+      if (!tracks.length || tracks.some(track=>track.readyState==='ended')) return finish('麦克风已断开。')
+      for (const track of tracks) track.enabled = false
       transition('connecting')
       if (signal.aborted) return
-      deadline = setTimeout(() => finish('语音连接超时，请检查网络后重试。'), 35_000)
+      deadline = setTimeout(() => finish(answered ? mediaFailed : '语音连接超时，请检查网络后重试。'), 35_000)
       peer = new RTCPeerConnection()
       peer.addEventListener('connectionstatechange', () => {
-        if (['disconnected', 'failed', 'closed'].includes(peer.connectionState)) finish(interrupted)
+        if (['disconnected', 'failed', 'closed'].includes(peer.connectionState)) disconnected()
       })
       peer.addEventListener('track', ({track, streams}) => {
         if (state === 'ended' || state === 'closing' || track.kind !== 'audio') return track.stop()
@@ -324,7 +334,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
         audio.srcObject = remote
         resume()
       })
-      for (const track of microphone.getAudioTracks()) {
+      for (const track of tracks) {
         track.addEventListener('ended', () => {
           if (state === 'active' || state === 'connecting') {
             onEvent({type: 'notice', message: '麦克风已断开。'})
@@ -335,8 +345,8 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
       }
       channel = peer.createDataChannel('oai-events')
       channel.addEventListener('message', receive)
-      channel.addEventListener('close', () => finish(interrupted))
-      channel.addEventListener('error', () => finish(interrupted))
+      channel.addEventListener('close', disconnected)
+      channel.addEventListener('error', disconnected)
       const offer = await peer.createOffer()
       if (signal.aborted) return
       await peer.setLocalDescription(offer)
@@ -347,13 +357,16 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
       if (!sdp) return finish('浏览器无法创建语音连接。')
       const answer = await exchange(sdp, signal)
       if (signal.aborted) return
+      answered = true
+      onEvent({type:'media'})
+      if (signal.aborted) return
       await peer.setRemoteDescription({type: 'answer', sdp: answer.sdp})
     } catch (error) {
       if (signal.aborted) return
       if (state === 'requesting') return finish(error?.name === 'NotAllowedError'
         ? '麦克风权限未开启。可在浏览器设置中允许，或改用文字。'
         : '麦克风不可用，请检查输入设备，或改用文字。')
-      finish(error?.safeMessage || '语音连接失败，请检查网络和模型设置后重试。')
+      finish(answered ? mediaFailed : error?.safeMessage || '语音连接失败，请检查网络和模型设置后重试。')
     }
   }
 

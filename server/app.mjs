@@ -422,6 +422,7 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const data = process.env.AVELA_DATA_DIR || join(homedir(),'Library','Application Support','Avela')
   const {server,url} = await launch({
+    ...process.platform==='darwin' && {provider:(await import('../deploy/teaching.mjs')).teacher},
     port:Number(process.env.AVELA_PORT ?? 4327), memoryFile:join(data,'teacher.sqlite')
   }).catch(err => {
     console.error(err.code === 'EADDRINUSE' ? '课堂端口已占用。请回到已打开的 Avela，或设置 AVELA_PORT。' : '课堂启动失败，请检查本机端口。')
