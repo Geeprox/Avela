@@ -1,8 +1,11 @@
 import {asLearner} from './profiles.mjs'
+import fs from 'node:fs'
+import path from 'node:path'
+import {deployment} from '../server/container.mjs'
 import {launch} from '../server/app.mjs'
 import assert from 'node:assert/strict'
 
-export async function studioClass({page,peer,provider,preview}) {
+export async function studioClass({page,peer,provider,preview,mobile}) {
   const menu={layout:'list',title:'The Salt Room',kicker:'Supper  ·  By the harbour',rows:[
     {label:'Butter-roasted sole',detail:'Brown butter, lemon & dill',aside:'£18'},
     {label:'Wild mushroom tart',detail:'Leeks, parsley & aged cheddar',aside:'£14'},
@@ -12,7 +15,11 @@ export async function studioClass({page,peer,provider,preview}) {
   const jobs=[],chats=[]
   let images=0
   const drafting=Promise.withResolvers(),changed=Promise.withResolvers()
-  const app=await launch({memoryFile:':memory:',vault:{get:async()=>'synthetic',status:async()=>'env'},provider:{...provider,
+  const data=mobile && fs.mkdtempSync(path.join(mobile.dir,'hosted-'))
+  const gateway='synthetic-mobile-gateway'.repeat(2)
+  const hosted=mobile ? deployment({AVELA_PUBLIC_URL:'http://127.0.0.1:41737/school/',
+    AVELA_GATEWAY_TOKEN:gateway,OPENAI_API_KEY:'fixture',AVELA_BIND:'127.0.0.1',AVELA_DATA:data}).hosted : undefined
+  const app=await launch({hosted,memoryFile:':memory:',vault:{get:async()=>'synthetic',status:async()=>'env'},provider:{...provider,
     async scenario(){
       await drafting.promise
       return {scenario:{title:'Expired',place:'Port',role:'Host',situation:'late'}}
@@ -34,11 +41,20 @@ export async function studioClass({page,peer,provider,preview}) {
     async chat(body) {chats.push(body);return {text:'We can split that tart. How much time do you have?'}}
   }})
   const size=page.viewportSize()
-  const act=action=>page.locator('[data-act='+action+']:visible').first().click()
+  const act=action=>page.locator('[data-act='+action+']:visible').first()[mobile?'tap':'click']()
+  const shot=async name=>{
+    if(mobile?.shots) await page.screenshot({path:path.join(mobile.shots,'a24-'+name+'.jpg'),quality:94,animations:'disabled'})
+  }
   try {
-    await page.goto(app.url)
+    if(mobile) {
+      hosted.host=new URL(app.origin).host
+      hosted.origin=app.origin
+      await page.setExtraHTTPHeaders({'X-Avela-Gateway':gateway})
+    }
+    await page.goto(mobile?app.origin+hosted.prefix:app.url)
     await asLearner(page,'Sam')
-    await page.setViewportSize({width:1440,height:900})
+    if(mobile) await shot('arrival')
+    else await page.setViewportSize({width:1440,height:900})
     await act('scene')
     await act('free')
     assert.equal((await page.innerText('#finish')).trim(),'返回')
@@ -74,6 +90,7 @@ export async function studioClass({page,peer,provider,preview}) {
     assert(!(await page.innerText('#content')).includes('pottery'))
     assert(await line.evaluate(e=>e.getBoundingClientRect().top>innerHeight*.57))
     await page.mouse.move(3,3)
+    await shot('phone')
     if(preview) await page.screenshot({path:preview,quality:93,animations:'disabled'})
     await act('captions')
     assert(await line.isHidden() && await choose.isVisible())
@@ -85,10 +102,12 @@ export async function studioClass({page,peer,provider,preview}) {
     await page.click('#foldPaper')
     assert(await choose.isHidden())
     await page.click('#showPaper')
-    for(const [width,height] of [[1440,900],[390,844],[320,568]]) {
+    for(const [width,height] of mobile?[[390,844],[360,740],[320,568],[844,390],[667,375],[932,430]]:[[1440,900],[390,844],[320,568]]) {
       await page.setViewportSize({width,height})
       for(const mode of ['text','film','captions']){
         await act(mode)
+        if(mobile && width===844 && mode==='film') await shot('wide')
+        if(mobile && width===390 && mode==='text') await shot('history')
         assert(await page.evaluate(()=>{
           const rect=id=>document.getElementById(id).getBoundingClientRect()
           const hit=id=>{
@@ -96,6 +115,7 @@ export async function studioClass({page,peer,provider,preview}) {
             return document.getElementById(id).contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
           }
           return document.body.scrollWidth<=innerWidth && hit('finish') && hit('foldPaper') &&
+            ['none','text','film'].every(hit) && hit('talk') && hit('write') &&
             rect('material').bottom<=rect('finish').top && rect('material').height>70
         }),width+' '+mode)
       }
@@ -105,6 +125,22 @@ export async function studioClass({page,peer,provider,preview}) {
     await act('write')
     await act('handoff')
     await page.fill('#draft','Could we share it?')
+    if(mobile){
+      await page.setViewportSize({width:390,height:464})
+      await page.waitForFunction(()=>{
+        const holder=document.querySelector('#content')
+        return document.querySelector('#draft')===document.activeElement &&
+          holder.scrollHeight-holder.scrollTop-holder.clientHeight<2
+      },null,{timeout:2000})
+      await shot('input')
+      assert(await page.evaluate(()=>{
+        const rect=id=>document.getElementById(id).getBoundingClientRect()
+        return rect('material').bottom<=rect('content').top+1 &&
+          rect('content').bottom<=rect('composer').top+1 && rect('send').bottom<=innerHeight &&
+          rect('material').width>innerWidth*.8 && getComputedStyle(document.querySelector('#draft')).fontSize==='16px'
+      }),'The keyboard must leave the material, current reply and send button unobstructed')
+      await page.setViewportSize(size)
+    }
     await act('captions')
     await act('text')
     assert.equal(await page.inputValue('#draft'),'Could we share it?')
@@ -146,5 +182,19 @@ export async function studioClass({page,peer,provider,preview}) {
     await peer.evaluate(()=>window.pc?.close()).catch(()=>{})
     app.server.closeAllConnections()
     await new Promise(done=>app.server.close(done))
+    await app.drained
+    if(mobile){
+      await page.setExtraHTTPHeaders({})
+      assert.equal(fs.readFileSync(mobile.lock,'utf8'),String(process.pid))
+      assert.equal(fs.realpathSync(data),data)
+      for(const sub of fs.readdirSync(data,{recursive:true}).sort().reverse()){
+        const f=path.join(data,sub)
+        assert.equal(fs.realpathSync(f),f)
+        assert(/^(learners\.sqlite|learners(\/[a-f\d-]{36}(\/teacher\.sqlite)?)?)$/.test(sub),sub)
+        if(fs.lstatSync(f).isDirectory()) fs.rmdirSync(f)
+        else {assert(fs.lstatSync(f).isFile() && fs.statSync(f).nlink===1);fs.unlinkSync(f)}
+      }
+      fs.rmdirSync(data)
+    }
   }
 }

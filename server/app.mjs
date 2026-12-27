@@ -62,14 +62,15 @@ async function parse(req) {
   return null
 }
 
-export async function launch({port = 0, edge, vault, memoryFile = ':memory:', provider = createProvider({
+export async function launch({port = 0, edge, hosted, vault, memoryFile = ':memory:', provider = createProvider({
   liveModel: process.env.AVELA_LIVE_MODEL, model: process.env.AVELA_TEACHER_MODEL, imageModel:process.env.AVELA_IMAGE_MODEL, studioModel:process.env.AVELA_STUDIO_MODEL
 })} = {}) {
+  if (hosted && edge) throw new Error('Choose one server mode')
   vault ??= (await import('./credentials.mjs')).credentials
   const local = library(memoryFile)
-  const root = edge?.data ?? (memoryFile === ':memory:' ? null : dirname(memoryFile))
+  const root = hosted?.data ?? edge?.data ?? (memoryFile === ':memory:' ? null : dirname(memoryFile))
   const learners = createLearners(root ? join(root,'learners.sqlite') : ':memory:')
-  const files=edge && createFiles({spawn:edge.spawn})
+  const files=(edge || hosted) && createFiles({spawn:edge?.spawn})
   const learnerFile=id=>join(root,'learners',id,'teacher.sqlite')
   const ephemeral = new Map()
   const reviews = createReviews()
@@ -83,17 +84,20 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
   const ticket = randomBytes(32).toString('base64url')
   let configuring = false
   const server = listen({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
-    const host = edge?.host ?? '127.0.0.1:' + server.address()?.port
+    const host = hosted?.host ?? edge?.host ?? '127.0.0.1:' + server.address()?.port
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('Cache-Control','no-store')
     res.setHeader('Content-Security-Policy', policy)
     res.setHeader('Permissions-Policy','microphone=(self), camera=(), geolocation=()')
     const fail = (code, error) => json(res, code, {error})
+    if (hosted && !hosted.accept(req)) return fail(403,'请从已授权的课堂入口进入。')
     if (req.headers.host !== host) return fail(403,'请在本机打开课堂。')
     if (edge && !req.socket.authorized) return fail(403,'需要已配对的客户端。')
-    if (edge) res.setHeader('X-Avela-Release',edge.release)
-    const pathname = req.url.split('?')[0]
+    if (edge || hosted) res.setHeader('X-Avela-Release',(edge || hosted).release)
+    const path = req.url.split('?')[0]
+    if (hosted && !path.startsWith(hosted.prefix)) return fail(404,'找不到此页面。')
+    const pathname = hosted ? path.slice(hosted.prefix.length-1) : path
     const route = pathname==='/favicon.ico' ? '/favicon.svg' : pathname
     const abort = new AbortController()
     let job,review
@@ -118,8 +122,8 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
       }
       if (req.method !== 'POST' || !route.startsWith('/api/')) return fail(404, '找不到此页面。')
       const bearer = req.headers.authorization
-      const allowed = edge ? /^Bearer [a-f0-9]{64}$/.test(bearer) : bearer === 'Bearer ' + ticket
-      if (req.headers.origin !== 'http://' + host || !allowed)
+      const allowed = hosted ? req.headers['x-avela-request']==='1' : edge ? /^Bearer [a-f0-9]{64}$/.test(bearer) : bearer === 'Bearer ' + ticket
+      if (req.headers.origin !== (hosted?.origin ?? 'http://' + host) || !allowed)
         return fail(403, '请从启动 Avela 时打开的窗口进入。')
       if (req.headers['content-type'] !== 'application/json') return fail(415,'请求格式无效。')
       const body = await parse(req)
@@ -150,7 +154,14 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
         if ([400,401,409].includes(error.status)) return fail(error.status,error.message)
         return fail(503,'学习档案暂不可用。')
       }
-      if (edge) {
+      if (hosted) {
+        if (route==='/api/status') return json(res,200,{
+          key:await vault.status(),models:provider.models,hosted:true,mac:false
+        })
+        if (route==='/api/configure' || route==='/api/remove') return fail(404,'请由服务管理员管理密钥。')
+        if (!person) return fail(401,'请选择学习者。')
+        memories=files.access(learnerFile(person.id),()=>learners.resolve(session))
+      } else if (edge) {
         if (route === '/api/status') return json(res,200,{
           key:req.headers['x-avela-status'] || 'missing', models:provider.models, mac:true, nas:true
         })
@@ -414,7 +425,7 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
   server.on('close',()=>{learners.close();for (const db of ephemeral.values()) db.close()})
   await new Promise((resolve,reject) => {
     server.once('error',reject)
-    server.listen(port, edge?.bind ?? '127.0.0.1', resolve)
+    server.listen(port, hosted?.bind ?? edge?.bind ?? '127.0.0.1', resolve)
   })
   files?.warm()
   const origin = 'http://127.0.0.1:' + server.address().port

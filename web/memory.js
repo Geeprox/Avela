@@ -138,7 +138,7 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
       '<button aria-pressed="'+(filter===key)+'" data-act="filterMemory" data-value="'+key+'">'+
       esc(key==='current'?lang:'全部语言')+'</button>').join('')+'</div>'
     show('Elena 的记忆',
-      '<div class="journal-lead"><p>你希望我记住什么？</p><small>'+(nas()?'记录保存在 NAS 上的个人档案内。':'在这台 Mac 上保存。')+'上课时，相关记录会随对话发给模型。</small></div>'+
+      '<div class="journal-lead"><p>你希望我记住什么？</p><small>'+(nas()==='server'?'记录保存在服务端的个人档案内。':nas()?'记录保存在 NAS 上的个人档案内。':'在这台 Mac 上保存。')+'上课时，相关记录会随对话发给模型。</small></div>'+
       (message ? '<p class="journal-message" role="status">'+esc(message)+'</p>' : '')+
       privateButton +
       (paused ? '<p class="sub">结束并清空本次对话后，下一次会恢复使用记忆。私人手记始终独立。</p>' :

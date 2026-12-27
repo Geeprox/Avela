@@ -107,5 +107,14 @@ export function createFiles({spawn=spawnWorker}={}) {
       catch {break} // Resource pressure: a later request can start on demand.
     }
   }
-  return {open,close,warm}
+  // A slow model request must not keep a worker (or the learner's file)
+  // reserved. Each storage operation still runs in order on the same file.
+  function access(file,check) {
+    return {...Object.fromEntries(methods.map(op=>[op,async(...args)=>{
+      const store=await open(file)
+      try {check();return await store[op](...args)}
+      finally {await store.close()}
+    }])),close(){}}
+  }
+  return {open,access,close,warm}
 }

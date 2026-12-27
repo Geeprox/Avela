@@ -95,7 +95,7 @@ async function api(path, body = {}, signal) {
   }
   const response = await fetch('api/'+path, {
     method:'POST', signal, keepalive, body:JSON.stringify(input),
-    headers:{'Authorization':'Bearer '+ticket,'Content-Type':'application/json'}
+    headers:{'Authorization':'Bearer '+ticket,'X-Avela-Request':'1','Content-Type':'application/json'}
   })
   const data = await response.json()
   if (!response.ok) {
@@ -108,7 +108,7 @@ async function api(path, body = {}, signal) {
   }
   return data
 }
-const reason = err => err.safeMessage || '未能连接 Mac 上的 Avela。请检查启动窗口。'
+const reason = err => err.safeMessage || '未连上 Avela，请检查网络或重新打开课堂。'
 const ready = () => ['keychain','env'].includes(account.key)
 async function refresh() {
   try { account = await api('status') }
@@ -566,7 +566,7 @@ function context(reflection=false,identify=false) {
 const journal = createJournal({
   prefix,changed:()=>planning.sync(),saved:()=>planning.afterLesson(true),
   api, ui:{sheet,close,button,esc,notice}, ready, busy:()=>!!(pending || voice),
-  nas:()=>!!account.nas,lesson:()=>context(true), language:()=>prefs.language, receipt:entry=>thread.receipts.push(entry),
+  nas:()=>account.hosted?'server':!!account.nas,lesson:()=>context(true), language:()=>prefs.language, receipt:entry=>thread.receipts.push(entry),
   separate() {
     planning.cancel()
     studio.stop()
@@ -636,8 +636,8 @@ const usageInfo='<details><summary>用量与隐私</summary><p class="sub">语�
   '<p class="sub">语音、近期对话和获准使用的资料会发送给 OpenAI。Avela 不保存录音，私人手记只在本浏览器。</p></details>'
 function settings() {
   const status = {
-    keychain:'已存入这台 Mac 的钥匙串', env:'使用服务端环境变量', missing:'还未配置项目密钥',
-    unavailable:'钥匙串不可用', offline:account.message,checking:'正在检查本机服务'
+    keychain:'已存入这台 Mac 的钥匙串', env:account.hosted?'服务已连接':'使用服务端环境变量', missing:'还未配置项目密钥',
+    unavailable:'钥匙串不可用', offline:account.message,checking:'正在连接课堂'
   }[account.key]
   const editable = account.mac && account.key !== 'env' && !voice && !pending
   const configure = editable ? button('configure',ready()?'更换项目密钥':'在 Mac 上填写 API Key','primary') +
@@ -1138,3 +1138,47 @@ window.addEventListener('pagehide',() => {
 })
 render()
 const opened=Promise.all([refresh(),person && journal.reload()])
+
+// iOS may move the visual viewport without resizing the layout viewport.
+if(window.visualViewport) {
+  const viewport=window.visualViewport
+  const root=document.documentElement.style
+  let frame
+  function fitKeyboard(){
+    cancelAnimationFrame(frame)
+    frame=requestAnimationFrame(()=>{
+      const editing=viewport.width<=980 && viewport.scale===1 &&
+        document.activeElement?.matches('textarea,input') && innerHeight-viewport.height>96
+      document.body.classList.toggle('keyboard',!!editing)
+      if(editing){
+        root.setProperty('--visible',viewport.height+'px')
+        root.setProperty('--offset',viewport.offsetTop+'px')
+      } else {
+        root.removeProperty('--visible')
+        root.removeProperty('--offset')
+      }
+    })
+  }
+  viewport.addEventListener('resize',fitKeyboard)
+  viewport.addEventListener('scroll',fitKeyboard)
+  document.addEventListener('focusin',fitKeyboard)
+  document.addEventListener('focusout',fitKeyboard)
+}
+if(window.ResizeObserver){
+  new ResizeObserver(([{target}])=>{
+    const item=target.querySelector('button[aria-pressed=true]')
+    if(!item || !target.clientHeight) return
+    const r=item.getBoundingClientRect(), box=target.getBoundingClientRect()
+    if(r.top<box.top || r.bottom>box.bottom)
+      target.scrollTop+=r.top-box.top-Math.max(0,(box.height-r.height)/2)
+  }).observe($('paper'))
+  const holder=$('content')
+  let follow=true
+  holder.addEventListener('scroll',()=>{
+    follow=holder.scrollHeight-holder.clientHeight-holder.scrollTop<36
+  },{passive:true})
+  new ResizeObserver(()=>{
+    if(innerWidth<=980 && (follow || document.activeElement===$('draft')))
+      holder.scrollTop=holder.scrollHeight
+  }).observe(holder)
+}

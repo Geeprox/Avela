@@ -444,7 +444,7 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
     } catch (cause) {
       if (signal?.aborted) throw error(499, '本次请求已取消。')
       if (deadline.aborted) throw error(504, '连接超时，请稍后再试。')
-      if (cause?.code==='AVELA_TUNNEL_REFUSED') throw error(503,'Mac 代理未能接通，请检查代理后重试。')
+      if (cause?.code==='AVELA_TUNNEL_REFUSED') throw error(503,'代理未能接通，请检查代理后重试。')
       throw error(502, '未能从 OpenAI 获得有效回复，请检查网络后重试。')
     }
     if (!response.ok) throw upstreamError(response.status)

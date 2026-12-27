@@ -41,7 +41,8 @@ const transitionOnly=process.argv.includes('--transition-only')
 const recoveryOnly=process.argv.includes('--recovery-only')
 const marginOnly=process.argv.includes('--margin-only')
 const turnOnly=process.argv.includes('--turn-only')
-const studioOnly=process.argv.includes('--studio-only')
+const mobileOnly=process.argv.includes('--mobile-only')
+const studioOnly=mobileOnly || process.argv.includes('--studio-only')
 const arrivalOnly=studioOnly || turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly || process.argv.includes('--arrival-only')
 const data = {root,tool:'Playwright Chromium '+platform,purpose:'Classroom arrival, continuity, consent, correction and WebRTC',
   reproduce:'node tests/browser.mjs '+process.argv.slice(2).join(' '),created:new Date().toISOString(),status:'running',
@@ -192,7 +193,8 @@ try {
     data.archive='Three lessons, reopen, linked counterexample, correct, reopen, retract without paid generation'
   }
   async function voiceClassroom() {
-    const context = await browser.newContext({reducedMotion:'reduce', permissions:['microphone']})
+    const context = await browser.newContext({reducedMotion:'reduce', permissions:['microphone'],
+      ...mobileOnly && {viewport:{width:390,height:844},hasTouch:true,isMobile:true}})
     // 当系统音频设备不可用时，两端仅传递静音帧，仍由浏览器完成 WebRTC 协商与解码。
     if (silent) {
       data.microphone = 'Silent learner track, isolated teacher test signal, no system devices'
@@ -238,7 +240,7 @@ try {
     const close = ()=>page.keyboard.press('Escape')
     async function meet() {
       if(studioOnly || !(turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly))
-        data.studio=await studioClass({page,peer,provider,preview:process.argv.includes('--a23-preview') && path.join(root,'docs','a23-table.jpg')})
+        data.studio=await studioClass({page,peer,provider,mobile:mobileOnly && {dir,lock,shots:process.argv.includes('--mobile-preview') && path.join(root,'docs')},preview:process.argv.includes('--a23-preview') && path.join(root,'docs','a23-table.jpg')})
       if(studioOnly) return
       if (!listeningOnly && !transitionOnly && !recoveryOnly && !marginOnly) data.turn=await liveTurn({page,peer,provider,
         replyPreview:process.argv.includes('--a22-preview') && path.join(root,'docs','a22-reply.jpg'),

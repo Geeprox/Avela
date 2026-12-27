@@ -1,0 +1,10 @@
+services:
+  avela:
+    environment:
+      AVELA_PUBLIC_URL: "${AVELA_PUBLIC_URL:?Set the external HTTPS URL ending in /}"
+      AVELA_GATEWAY_TOKEN_FILE: /run/secrets/avela_gateway
+    secrets:
+      - avela_gateway
+secrets:
+  avela_gateway:
+    file: ${AVELA_GATEWAY_FILE:-./secrets/gateway.key}

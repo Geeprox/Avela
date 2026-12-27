@@ -32,3 +32,35 @@ jobs:
           test "$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)" = 'lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=='
           npm install --offline --ignore-scripts --no-save --no-package-lock --no-audit --no-fund "$archive"
           npm run test:browser -- --arrival-only --silent-device
+          npm run test:browser -- --mobile-only --silent-device
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build and restart without an API account
+        shell: bash
+        run: |
+          set -eu
+          mkdir secrets
+          printf '%s' 'offline-fixture' > secrets/openai.key
+          printf '%s' 'gateway-fixture-with-at-least-thirty-two-bytes' > secrets/gateway.key
+          docker compose config --quiet
+          AVELA_PUBLIC_URL=https://example.org/study/ docker compose -f compose.yaml -f compose.gateway.yaml config --quiet
+          docker compose up --build --wait --wait-timeout 100
+          curl -fsS http://127.0.0.1:41737/ | grep -q classroom.js
+          docker compose exec -T avela id -u | grep -v '^0$'
+          list() {
+            curl -fsS -H 'Origin: http://127.0.0.1:41737' -H 'X-Avela-Request: 1' -H 'Content-Type: application/json' "$@"
+          }
+          list --data '{"mode":"create","name":"Sky"}' http://127.0.0.1:41737/api/learners/enter > /dev/null
+          docker compose up --force-recreate --wait --wait-timeout 100
+          list --data '{}' http://127.0.0.1:41737/api/learners/list | grep -q 'Sky'
+          AVELA_PUBLIC_URL=https://example.org/study/ docker compose -f compose.yaml -f compose.gateway.yaml up --force-recreate --wait --wait-timeout 100
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: example.org' http://127.0.0.1:41737/study/)" = 403
+          curl -fsS -H 'Host: example.org' -H "X-Avela-Gateway: $(cat secrets/gateway.key)" http://127.0.0.1:41737/study/ | grep -q classroom.js
+      - name: Remove the disposable classroom
+        if: always()
+        run: docker compose down -v

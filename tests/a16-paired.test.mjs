@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import {launch} from '../server/app.mjs'
 import {teach} from '../deploy/teaching.mjs'
 
-function workspace(){
+function workspace(purpose='Two simultaneous learners with a paused SQLite commit'){
   const root=fs.realpathSync(fileURLToPath(new URL('..',import.meta.url)))
   const hash=createHash('sha256').update(root).digest('hex').slice(0,12)
   const base=join(homedir(),'Library/Caches/CodexBuilds.noindex',basename(root)+'-'+hash,'node-'+process.platform,'check')
@@ -18,7 +18,7 @@ function workspace(){
   const dir=fs.mkdtempSync(join(base,'paired-'))
   const lock=join(dir,'active.lock')
   fs.writeFileSync(lock,String(process.pid),{flag:'wx'})
-  const report={root,tool:process.version,purpose:'Two simultaneous learners with a paused SQLite commit',
+  const report={root,tool:process.version,purpose,
     created:new Date().toISOString(),reproduce:'node --test tests/a16-paired.test.mjs',status:'running',
     artifacts:['learners.sqlite','learners/<fixture>/teacher.sqlite'],retain:'manifest only'}
   const record=()=>fs.writeFileSync(join(dir,'manifest.json'),JSON.stringify(report,null,2))
@@ -128,6 +128,80 @@ test('配对课堂中甲的真实事务尚未提交，乙可以读档案和上�
     await Promise.allSettled(pending)
     if (ws.report.status==='running') ws.report.status='failed'
     await stop()
+    ws.finish()
+  }
+})
+
+test('独立部署的子路径、入口授权、档案隔离与服务重启',async()=>{
+  const {deployment}=await import('../server/container.mjs')
+  const ws=workspace('Hosted classroom with an authenticated gateway and persistent learner files')
+  const gate='synthetic-gateway-only'.repeat(2)
+  const options=deployment({AVELA_PUBLIC_URL:'https://example.org/apps/classroom/',
+    AVELA_GATEWAY_TOKEN:gate,AVELA_DATA:ws.dir,AVELA_BIND:'127.0.0.1',OPENAI_API_KEY:'synthetic'})
+  const queued=Promise.withResolvers(),release=Promise.withResolvers()
+  let app
+  const open=async()=>{
+    app=await launch({...options,port:0,provider:{models:{},chat:async(body,key)=>{
+      assert.equal(key,'synthetic')
+      queued.resolve()
+      await release.promise
+      return {text:'Hello'}
+    }}})
+    options.hosted.host=new URL(app.origin).host
+  }
+  const stop=async()=>{
+    app.server.closeAllConnections()
+    app.server.close()
+    await app.drained
+  }
+  const base='/apps/classroom/'
+  const headers={'x-avela-gateway':gate,'x-avela-request':'1',origin:'https://example.org','content-type':'application/json'}
+  const call=async(route,body={},expected=200,extra={})=>{
+    const res=await fetch(app.origin+base+'api/'+route,{method:'POST',headers:{...headers,...extra},
+      body:JSON.stringify(body),signal:AbortSignal.timeout(7000)})
+    assert.equal(res.status,expected,route)
+    return res.json()
+  }
+  try {
+    await open()
+    const page=await fetch(app.origin+base,{headers})
+    assert.equal(page.status,200)
+    assert((await page.text()).includes('classroom.js'))
+    assert.equal((await fetch(app.origin+base)).status,403)
+    assert.equal((await fetch(app.origin+'/',{headers})).status,404)
+    assert.equal((await fetch(app.origin+base+'server/container.mjs',{headers})).status,404)
+    for(const extra of [{origin:'https://wrong.invalid'},{'x-avela-gateway':'bad'},{'x-avela-request':''}])
+      await call('learners/list',{},403,extra)
+    assert.deepEqual(await call('status'),{hosted:true,mac:false,key:'env',models:{}})
+    await call('configure',{},404)
+    await call('memory',{},401)
+    await call('live',{},401)
+    const learner=async name=>{
+      const profile=await call('learners/enter',{mode:'create',name})
+      ws.students.add(profile.id)
+      return profile
+    }
+    const a=await learner('Al'),b=await learner('Jo')
+    const mine={learnerSession:a.token}
+    await call('memory/commit',{...mine,revision:0,changes:[{op:'add',
+      item:{scope:'language',kind:'goal',language:'英语',text:'跟新同事约时间'}}]})
+    const ask=call('chat',{...mine,intent:'learn',language:'英语',messages:[],opening:true,memoryRevision:1},401)
+    try {
+      await Promise.race([ask,queued.promise])
+      assert.equal((await call('memory',mine)).items.length,1)
+      assert.equal((await call('memory',{learnerSession:b.token})).items.length,0)
+      assert.equal((await call('learners/leave',mine)).ok,true)
+    } finally {release.resolve();await ask}
+    await stop()
+    await open()
+    await call('memory',{learnerSession:b.token},401)
+    const result=await call('learners/enter',{mode:'resume',id:a.id})
+    assert.deepEqual((await call('memory',{learnerSession:result.token})).items.map(x=>x.text),['跟新同事约时间'])
+    ws.report.status='passed'
+  } finally {
+    release.resolve()
+    if(app?.server.listening) await stop()
+    if(ws.report.status!=='passed') ws.report.status='failed'
     ws.finish()
   }
 })

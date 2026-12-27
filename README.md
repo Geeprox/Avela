@@ -6,6 +6,12 @@ A personal language teacher with a live voice classroom, text chat, and a learni
 
 ![模拟课里指着菜单询问能否分享，布景和菜品都是测试示例](docs/a23-table.jpg)
 
+## 独立部署与手机课堂
+
+可以用 [Docker Compose](docs/Docker.md) 部署完整的私人课堂，支持自己的域名、HTTPS 登录网关、持久化档案和可选代理。手机竖屏时材料在上、当前回复在下，横屏并排。点选材料、切换字幕、转文字都沿用同一堂课。
+
+[手机课堂](docs/a24-phone.jpg) · [横屏](docs/a24-wide.jpg) · [打字](docs/a24-input.jpg)
+
 ## 在本机开始
 
 需要 Node.js 24 和现代浏览器。启动课堂无需安装第三方运行依赖。

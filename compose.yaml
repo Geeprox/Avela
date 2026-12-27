@@ -1,0 +1,30 @@
+services:
+  avela:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      OPENAI_API_KEY_FILE: /run/secrets/openai
+      AVELA_PUBLIC_URL: "${AVELA_PUBLIC_URL:-http://127.0.0.1:41737/}"
+      AVELA_HTTPS_PROXY: "${AVELA_HTTPS_PROXY:-}"
+    secrets: [openai]
+    volumes:
+      - classroom:/data
+    ports:
+      - "127.0.0.1:41737:41737"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect(41737,'127.0.0.1',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      options:
+        max-size: "2m"
+        max-file: "2"
+secrets:
+  openai:
+    file: ${AVELA_OPENAI_FILE:-./secrets/openai.key}
+volumes:
+  classroom:

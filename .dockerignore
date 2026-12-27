@@ -1,0 +1,13 @@
+**
+!package.json
+!server/
+!server/*.mjs
+!server/teacher.md
+!web/
+!web/**
+**/.DS_Store
+**/*.key
+**/*.env*
+**/*.sqlite*
+**/*.pem
+**/*.log

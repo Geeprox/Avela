@@ -6,3 +6,5 @@
 *.sqlite*
 node_modules/
 coverage/
+
+secrets/
