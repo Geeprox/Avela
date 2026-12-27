@@ -335,6 +335,41 @@ function transcript(items) {
   ).join('')
 }
 
+let markedOffer
+function markedLine(text,offer) {
+  const line=$('line')
+  const {anchor}=offer
+  const at=text.indexOf(anchor)
+  const mark=document.createElement('span')
+  mark.setAttribute('role','button')
+  mark.tabIndex=0
+  mark.className='pencil'
+  mark.textContent=anchor
+  mark.title='看提示'
+  mark.setAttribute('aria-label',anchor+'，提示')
+  mark.setAttribute('aria-controls','marginNote')
+  mark.setAttribute('aria-expanded','false')
+  mark.onkeydown=event=>{
+    if (event.key==='Enter' || event.key===' ' || event.key==='Escape' && mark.getAttribute('aria-expanded')==='true') {
+      event.preventDefault()
+      if (!event.repeat) mark.click()
+    }
+  }
+  mark.onclick=()=>{
+    if (offer!==thread.hintOffer || pending || voice) return
+    const note=$('marginNote'), holder=$('content')
+    const follow=holder.scrollTop+holder.clientHeight>=holder.scrollHeight-2
+    const opening=mark.getAttribute('aria-expanded')==='false'
+    if (opening) thread.revealHint()
+    mark.setAttribute('aria-expanded',String(opening))
+    mark.title=opening?'收起提示':'看提示'
+    note.textContent=opening?offer.hint:''
+    if (follow) holder.scrollTop=holder.scrollHeight
+    else if (opening) note.scrollIntoView({block:'nearest'})
+  }
+  line.replaceChildren(text.slice(0,at),mark,text.slice(at+anchor.length))
+}
+
 function observePrompt() {
   if (voice?.phase!=='active' || !voice.withHistory || !voice.teaching) return
   const obscured=document.hidden || $('sheet').open || folio.showingEarlier()
@@ -363,6 +398,12 @@ function renderContent(forceBottom=true) {
   $('moment').classList.toggle('welcome',invitation && view === 'film')
   $('moment').classList.toggle('compact',!preview && (latest?.text.length > 115 || prefs.language === '日语'))
   const line = $('line'), sub = $('translation')
+  const hint=!invitation && !preview && !hide && !voice && !pending && mode==='learn' && thread.hintOffer
+  if (markedOffer!==hint) {
+    $('marginNote').textContent=''
+    markedOffer=hint
+    if (hint) markedLine(latest.text,hint)
+  }
   line.hidden = !!hide
   sub.textContent = ''
   let tools = ''
@@ -390,7 +431,7 @@ function renderContent(forceBottom=true) {
     tools += button('goal',goal?'修改目标':'定个目标','','edit')
     tools += practice.link(true) + button('journal',journal.label(),'','book')
   } else {
-    line.textContent = latest?.text || ''
+    if (!hint) line.textContent = latest?.text || ''
     if (voice || withoutSpeech) tools += button('captions',captions?'隐藏字幕':'显示字幕','','captions')
     if (!voice && !pending && thread.offersListening) tools+=button('listenFirst','先听听','active','headset')
     if (latest && !hide) tools += button('save','摘入手记','','bookmark')
@@ -441,7 +482,7 @@ for (const event of ['ended','pause','play']) $('sample').addEventListener(event
 function leaveComparison(keepLast=false) {
   comparison=false
   studyId=undefined
-  thread.offersListening=false
+  thread.dismissOffer()
   practice.invalidate()
   journal.invalidate()
   if (voice) {
@@ -491,14 +532,15 @@ function context(reflection=false,identify=false) {
   const custom=studio.current()
   const limits=thread.limits()
   const intent=limits.noAssessment?'free':mode==='home'?undefined:mode
-  const allowed=intent==='learn' && comparison && !limits.stopComparison && !limits.privateSession && journal.revision()!==null
+  const memoryRevision=limits.privateSession?null:journal.revision()
+  const allowed=intent==='learn' && comparison && !limits.stopComparison && memoryRevision!==null
   return {language:prefs.language,eagerness:prefs.eagerness,goal,intent,
     comparison:allowed,...allowed && studyId && {studyId},...limits.stopComparison && {stopComparison:true},
     scene:custom?'custom':'free',
     ...custom && {rolePlay:thread.rolePlay},
     situation:custom ? [custom.title,custom.place,custom.role,custom.situation].filter(Boolean).join(' · ') : undefined,
-    memoryRevision:limits.privateSession?null:journal.revision(),
-    messages:thread.context({reflection,intent,identify:identify && !!person && journal.revision()!==null && intent!=='free',language:prefs.language})}
+    memoryRevision,
+    messages:thread.context({reflection,intent,memoryRevision,identify:identify && !!person && memoryRevision!==null && intent!=='free',language:prefs.language})}
 }
 
 const journal = createJournal({
@@ -684,7 +726,7 @@ function handleVoice(call,event) {
   if (event.type === 'state') {
     call.phase = event.value
     if (event.value === 'active') {
-      thread.offersListening=false
+      thread.dismissOffer()
       call.restore=null
       call.began = performance.now()
       tick = setInterval(activity,1000)
@@ -820,7 +862,7 @@ async function send(opening=false) {
   render()
   try {
     const canInviteListening=!!(window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia)
-    const result = await api('chat',{...context(),opening,canInviteListening},request.signal)
+    const result = await api('chat',{...context(),opening,canInviteListening,canOfferHint:true},request.signal)
     if (request.signal.aborted) throw new Error('Cancelled')
     journal.invalidate(true)
     thread.write('assistant',result.text,language,result.offer)

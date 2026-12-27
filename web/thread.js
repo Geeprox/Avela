@@ -106,7 +106,8 @@ export class Thread {
 
   start = 0
   spokenLanguage = ''
-  offersListening = false
+  #offer
+  #shownHints = new WeakMap()
   #plays = 0
   rolePlay
   #limits = restrictions([])
@@ -159,8 +160,24 @@ export class Thread {
     if (observed) return {...cue,...overlap && {overlap:true}}
   }
 
+  get offersListening() {
+    return this.#offer==='listenFirst'
+  }
+
+  get hintOffer() {
+    if (this.#offer?.hint) return this.#offer
+  }
+
+  revealHint() {
+    if (this.#offer?.hint) this.#shownHints.set(this.entries.at(-1),this.#offer.hint)
+  }
+
+  dismissOffer() {
+    this.#offer=undefined
+  }
+
   setRolePlay(active) {
-    this.offersListening=false
+    this.dismissOffer()
     this.rolePlay=active ? ++this.#plays : undefined
   }
 
@@ -169,7 +186,7 @@ export class Thread {
   }
 
   write(role,text,language,offer) {
-    this.offersListening=role==='assistant' && offer==='listenFirst'
+    this.#offer=role==='assistant' ? offer : undefined
     this.entries.push({role,text,language,...this.rolePlay && {rolePlay:this.rolePlay}})
   }
 
@@ -179,13 +196,14 @@ export class Thread {
     this.start = this.entries.length
     this.fragments = null
     this.setRolePlay(false)
+    this.#shownHints = new WeakMap()
     this.#turns = new WeakMap()
     this.#cues = new WeakMap()
   }
 
   fragment({role, delta, start_ms, end_ms}) {
     if (this.fragments===null) return
-    this.offersListening=false
+    this.dismissOffer()
     const previous = this.fragments.at(-1)?.end ?? 0
     const start = Number.isFinite(start_ms) ? start_ms : previous
     const end = Number.isFinite(end_ms) ? end_ms : start
@@ -232,7 +250,21 @@ export class Thread {
     this.#turns.set(entry,current===undefined || current===id ? id : null)
   }
 
-  context({reflection = false, language, identify = false, intent} = {}) {
+  #withHints(entries,language) {
+    let afterHint=false
+    return entries.map((entry,i)=>{
+      const previous=entries[i-1]
+      afterHint=entry.role==='user' && (!language || language===entry.language) &&
+        previous && previous.language===entry.language && previous.rolePlay===entry.rolePlay &&
+        (this.#shownHints.has(previous) || afterHint && previous.voice && entry.voice)
+      if (afterHint) return {...entry,afterHint:true}
+      const shownHint=this.#shownHints.get(entry)
+      if (shownHint && (!language || language===entry.language)) return {...entry,shownHint}
+      return entry
+    })
+  }
+
+  context({reflection = false, language, identify = false, intent, memoryRevision} = {}) {
     let start=this.start
     if (reflection) {
       start=this.entries.length
@@ -240,12 +272,15 @@ export class Thread {
     }
     // Check language switches and repeats before omitting or splitting anything.
     const eligible=this.entries.slice(start).filter(entry=>entry.text.trim())
-    const marked=reflection || intent==='learn' ? evidenceMessages({language,messages:eligible}) : eligible
-    const limits=(intent==='learn' || reflection && identify) && this.limits()
-    const eligibleLesson=limits && !limits.privateSession && !limits.noAssessment
+    const limits=this.limits()
+    const eligibleLesson=(intent==='learn' || reflection && identify) && intent!=='free' &&
+      memoryRevision!==null && !limits.privateSession && !limits.noAssessment
+    const shown=eligibleLesson ? this.#withHints(eligible,language) : eligible
+    const marked=reflection || intent==='learn' ? evidenceMessages({language,messages:shown}) : shown
     const messages=[]
-    for (const [index,{role,text,voice,allowed,possibleRepeat}] of marked.entries()) {
+    for (const [index,{role,voice,allowed,possibleRepeat,afterHint,shownHint}] of marked.entries()) {
       const entry=eligible[index]
+      const text=shownHint ? entry.text+'\n已展开的提示「'+shownHint+'」' : entry.text
       const contextOnly=allowed?.length===0 || text.length>12000 || this.#turns.get(entry)===null
       for (let i=0;i<text.length;) {
         let end=Math.min(i+12000,text.length)
@@ -264,6 +299,7 @@ export class Thread {
         if (cue && intent==='learn' && eligibleLesson && index>0 && language===entry.language &&
             !contextOnly && hasWords.test(text)) message.cue={...cue}
         if (possibleRepeat) message.possibleRepeat=true
+        if (afterHint && !contextOnly) message.afterHint=true
         if (message.text.trim()) messages.push(message)
         i=end
       }

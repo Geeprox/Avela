@@ -70,6 +70,7 @@ export function* utterances(messages) {
     }
     const parts=messages.slice(i,end)
     const texts=parts.map(p=>p.text)
+    if (role==='assistant' && parts[0].shownHint) texts.push(parts[0].shownHint)
     if (parts.length>1) texts.push(texts.join(' '))
     yield {role,parts,texts}
     i=end
