@@ -17,10 +17,10 @@ export async function marginClass({page,provider,preview}) {
     const {input,tools}=JSON.parse(request.body)
     assert(tools.some(t=>t.name==='offer_hint'))
     const last=input.at(-1).content
-    if(last===first) assert(tools.some(t=>t.name==='keep_exchange'))
+    if(last===first) assert(tools.some(t=>t.name==='guide_lesson'))
     const item=last==='OK.'?{type:'function_call',name:'offer_hint',status:'completed',
       arguments:JSON.stringify({text:invitation,anchor,hint})}:
-      last===first?{type:'function_call',name:'keep_exchange',status:'completed',arguments:JSON.stringify({text:opening})}:
+      last===first?{type:'function_call',name:'guide_lesson',status:'completed',arguments:JSON.stringify({text:opening,keep:true,direction:'让她分享自己的经历。'})}:
       {type:'message',role:'assistant',content:[{type:'output_text',text:response}]}
     return Response.json({status:'completed',output:[item]})
   }})
@@ -52,8 +52,10 @@ export async function marginClass({page,provider,preview}) {
     assert(!(await page.locator('body').ariaSnapshot()).includes(hint))
     assert(!(await page.locator('body').textContent()).includes(hint))
     assert(turns.at(-1).canOfferHint)
+    assert.equal(turns.at(-1).lessonDirection,'让她分享自己的经历。')
+    assert(!await page.getByText(turns.at(-1).lessonDirection,{exact:true}).count())
     assert.deepEqual(turns.at(-1).messages.filter(m=>m.keepExchange).map(m=>m.text),[opening])
-    assert(!(await page.locator('body').innerText()).includes('keep_exchange'))
+    assert(!(await page.locator('body').innerText()).includes('guide_lesson'))
     assert.equal(turns.at(-1).messages.at(-1).text,'OK.')
   }
   async function finish(opened) {

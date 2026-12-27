@@ -175,6 +175,10 @@ function arrival() {
   $('line').classList.toggle('long-title',title.length>10)
   $('translation').textContent=loading?'正在打开课堂…':
     introLine(idea?.situation || plan?.today?.activity || plan?.focus || plan?.today?.why) || '中文、'+prefs.language+'都可以。'
+  if (!loading && canResume()) {
+    return button('resumeVoice','接通语音','join','mic')+button('resumeText','打字','casual','keyboard')+
+      '<div class="before-class">'+button('beginClass','开场与隐私','casual')+button('scene','换个情境','casual')+'</div>'
+  }
   const start=button('beginClass',loading?'读取进度…':plan?'继续学习':'和 Elena 见面','join','mic')
   return person?start+button('scene','更多方式','casual','lines'):start
 }
@@ -190,7 +194,18 @@ function goFree() {
   setSubtitles('film')
 }
 function busyClass() {return !!(pending || voice)}
-async function beginClass() {
+function canResume() {
+  const record=planning.current()
+  return mode==='home' && person && ready() && record?.version>0 && record.plan &&
+    journal.revision()!==null && !planning.pending() && !thread.entries.length && !preview && !writing &&
+    !busyClass() && !$('draft').value.trim() && !goal && !studio.current()
+}
+function resumeClass(voiceMode) {
+  if ($('sheet').open || !canResume()) return
+  // Reuse the existing consent, including an explicit refusal of automatic review.
+  return enterLesson(voiceMode,{record:planning.current(),message:'',use:true})
+}
+async function beginClass(methods=false) {
   if (busyClass()) return
   if (!person) return actions.learners()
   if (account.key==='checking' || !$('studio').dataset.memory) await opened
@@ -202,14 +217,14 @@ async function beginClass() {
   const adapt=record && (!record.version || record.automatic)
   const study=record?.study
   const review=record?'<label class="private-option adapt"><input type="checkbox" role="switch" id="reviewClass" '+(adapt?'checked':'')+'>记住进展并自动备课</label>':''
-  const compare=!record ? '' : study && study.status!=='active' ?
+  const compare=!record || !methods ? '' : study && study.status!=='active' ?
     '<small>可以在「我的学习」中'+(study.status==='paused'?'恢复比较':'查看 Elena 的练法提议')+'。</small>' :
     '<label class="private-option"><input type="checkbox" role="switch" id="comparison">'+(study?'这次继续比较练法':'了解不同练法')+'</label>'+
     '<small>'+(study?esc(study.question)+'　可随时停止。':'了解后再决定。')+'</small>'
-  sheet('和 Elena 见面',
+  sheet(methods?'比较练法':record?.plan?'开场与隐私':'和 Elena 见面',
     '<p class="kicker">'+esc(person.name)+'　·　'+esc(prefs.language)+'</p>'+
     (thread.entries.length?'<p class="sub">开始后会清空当前对话。</p>':'')+
-    '<input id="firstWords" aria-label="先告诉 Elena" placeholder="想先说什么？可留空" maxlength="1200">'+
+    '<input id="firstWords" aria-label="先告诉 Elena" placeholder="想先说什么？" maxlength="1200">'+
     button('meetVoice','接通语音','primary','mic')+button('meetText','用文字开始','outline','keyboard')+
     '<p id="classIssue" role="alert" class="alert"></p>'+
     '<div class="lesson-options">'+review+journal.option()+compare+'</div>','begin')
@@ -236,39 +251,44 @@ async function enterClass(voiceMode) {
     if (!first.isConnected || !$('sheet').open || journal.revision()!==revision) return
     const message=first.value.trim()
     const use=!message && !goal && !initial.privateSession && !initial.noAssessment && !startSuspended()
-    const prepared=preparation.take(use)
-    const scene=use && (prepared?.scene || (!prepared?.resolved && record?.automatic && record?.plan?.scene))
-    mode='learn'
-    comparison=!!$('comparison')?.checked && !$('privateLesson')?.checked && !initial.noAssessment && !initial.privateSession
-    studyId=comparison ? record?.study?.id : undefined
-    practice.invalidate()
-    journal.invalidate()
-    studio.reset()
-    goal=lastError=''
-    thread=new Thread()
-    if (firstReview) firstReviews.add(thread)
-    allowText=true
-    if(prepared?.usage)teaching.receipt({title:'情境设计',usage:prepared.usage})
-    if(scene)studio.stage(scene,false,prepared)
-    if (voiceMode) {
-      if (message) {
-        thread.write('user',message,prefs.language)
-        const stopping=respectLimits()
-        if (stopping) await stopping
-        if (!first.isConnected || !$('sheet').open || journal.revision()!==revision) return
-      }
-      start()
-    } else if (message) {
-      $('draft').value=message
-      beginWriting()
-      send()
-    } else beginWriting(true)
+    const compare=!!$('comparison')?.checked && !$('privateLesson')?.checked && !initial.noAssessment && !initial.privateSession
+    await enterLesson(voiceMode,{record,firstReview,message,use,compare,first,revision})
   } catch (err) {
     issue.textContent=reason(err)
     if (err.status===409) planning.sync()
   } finally {
     for (const control of controls) control.disabled=false
   }
+}
+async function enterLesson(voiceMode,{record,firstReview,message,use,compare=false,first,revision}) {
+  // If the preview isn't ready, start with the current learning goal. Never
+  // stage yesterday's scene or let a late draft replace today's conversation.
+  const prepared=preparation.take(use)
+  mode='learn'
+  comparison=compare
+  studyId=compare ? record?.study?.id : undefined
+  practice.invalidate()
+  journal.invalidate()
+  studio.reset()
+  goal=lastError=''
+  thread=new Thread()
+  if (firstReview) firstReviews.add(thread)
+  allowText=true
+  if(prepared?.usage)teaching.receipt({title:'情境设计',usage:prepared.usage})
+  if(prepared?.scene)studio.stage(prepared.scene,false,prepared)
+  if (voiceMode) {
+    if (message) {
+      thread.write('user',message,prefs.language)
+      const stopping=respectLimits()
+      if (stopping) await stopping
+      if (!first.isConnected || !$('sheet').open || journal.revision()!==revision) return
+    }
+    start()
+  } else if (message) {
+    $('draft').value=message
+    beginWriting()
+    send()
+  } else beginWriting(true)
 }
 function renderBackdrop() {
   for (const shot of document.querySelectorAll('.shot')) shot.classList.toggle('on',prefs.scene===shot.id)
@@ -363,6 +383,27 @@ function transcript(items) {
   ).join('')
 }
 
+const pencil=$('spokenHint')
+function renderSpokenHint() {
+  const offer=voice?.phase==='active' && !voice.byEar && !folio.open() && thread.spokenHint
+  pencil.hidden=!offer
+  const text=offer ? offer.open ? offer.hint : '看提示' : ''
+  if (text!==pencil.textContent) pencil.textContent=text
+  pencil.classList.toggle('ink',!!offer?.open)
+  if (!offer) {pencil.onclick=null;return}
+  pencil.onclick=()=>{
+    if (voice?.phase!=='active' || voice.byEar || document.hidden || $('sheet').open || offer!==thread.spokenHint) return
+    if (offer.open) thread.dismissOffer()
+    else {
+      const hintOpened=thread.openSpokenHint(offer)
+      if (hintOpened) voice.session.inform({hintOpened},true)
+    }
+    renderSpokenHint()
+  }
+}
+pencil.onkeydown=event=>{
+  if (event.key==='Escape' && thread.spokenHint?.open) pencil.click()
+}
 let markedOffer
 function markedLine(text,offer) {
   const line=$('line')
@@ -479,6 +520,7 @@ function renderContent(forceBottom=true) {
     $('utility').innerHTML = tools
     $('utility').dataset.source = tools
   }
+  renderSpokenHint()
   folio.update(!preview && !withoutSpeech && (!!latest || mode==='home' && !pending && !voice))
   observePrompt()
   if (follow) holder.scrollTop = holder.scrollHeight
@@ -555,6 +597,7 @@ function respectLimits() {
   const limits=thread.limits()
   const wasComparing=comparison
   if (limits.noAssessment || limits.privateSession) {
+    thread.clearGuidance()
     desk.reset()
     studio.clearImage()
     planning.cancel()
@@ -661,7 +704,7 @@ recording.onclick=()=>{
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)listening.pause()})
 const desk=createDesk({api,listening,current:()=>context(),receipt:teaching.receipt,art:()=>studio,
-  focus:()=>planning.current()?.plan?.focus?.slice(0,200),
+  focus:()=>thread.direction(prefs.language) || planning.current()?.plan?.focus?.slice(0,200),
   allowed:()=>ready() && mode==='learn' && prefs.materials!==false && !thread.limits().noAssessment &&
     !thread.limits().privateSession && !comparison && !voice?.byEar && voice?.phase!=='closing',
   update:info=>{
@@ -671,7 +714,9 @@ const desk=createDesk({api,listening,current:()=>context(),receipt:teaching.rece
 })
 function classroomFacts(){
   if(mode!=='learn' || thread.limits().noAssessment) return {}
-  return {elapsedSeconds:desk.elapsed(),...canOfferClip() && {canOfferClip:true,...listening.facts()},
+  const canGuide=!comparison && journal.revision()!==null && !thread.limits().privateSession
+  return {elapsedSeconds:desk.elapsed(),...canGuide && {canGuide,lessonDirection:thread.direction(prefs.language)},
+    ...canOfferClip() && {canOfferClip:true,...listening.facts()},
     ...prefs.materials!==false && {desk:desk.value()}}
 }
 const studio = createScenes({...teaching,prefs,resetDesk:desk.reset,apply(prepared){
@@ -858,6 +903,7 @@ function handleVoice(call,event) {
     clearInterval(tick)
     desk.stop()
     voice = null
+    if (call.began) thread.dismissOffer()
     if (!call.began && !call.next) call.restore?.()
     if (call.began || call.media || event.confirmed) thread.receipts.push({
       title:event.confirmed ? '语音 · 服务端已结束' : '语音 · 未收到结束回执', usage:event.usage
@@ -921,6 +967,7 @@ function start(invitation) {
   const canOffer=!byEar && canOfferClip()
   listening.handoff(canOffer)
   const params = {...context(),...classroomFacts(),canOfferClip:canOffer}
+  if (byEar) {delete params.canGuide;delete params.lessonDirection}
   practice.invalidate()
   journal.invalidate()
   thread.beginAudio(params.language)
@@ -938,6 +985,20 @@ function start(invitation) {
       version!==undefined && planning.current()?.version===version
   }
   call.session = createVoice({audio:$('audio'),
+    guideLesson:change=>{
+      if (!params.canGuide || !allowed()) return
+      const previous=thread.direction(params.language)
+      const result=thread.guideLive(change,!call.byEar && !document.hidden && !$('sheet').open && !folio.open())
+      if (result) {
+        const lessonDirection=thread.direction(params.language)
+        if (lessonDirection!==(previous||'')) {
+          call.session.inform({lessonDirection},true)
+          desk.consider()
+        }
+        renderContent(false)
+      }
+      return result
+    },
     offerRecording:note=>voice===call && call.phase==='active' && canOfferClip() && listening.offer(note,true),
     onLevels(output,input) {
       if (voice!==call) return
@@ -1035,7 +1096,7 @@ async function send(opening=false) {
     const canInviteListening=!!(window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia)
     desk.begin()
     if(!opening || !studio.current()) desk.consider(true)
-    const result = await api('chat',{...context(),...classroomFacts(),opening,canInviteListening,canOfferHint:true,canKeepExchange:true},request.signal)
+    const result = await api('chat',{...context(),...classroomFacts(),opening,canInviteListening,canOfferHint:true},request.signal)
     if (request.signal.aborted) throw new Error('Cancelled')
     journal.invalidate(true)
     thread.reply(result,language)
@@ -1045,8 +1106,7 @@ async function send(opening=false) {
   } catch (err) {
     if(pending===request) desk.stop()
     if (!opening) {
-      thread.entries.pop()
-      thread.start = Math.min(thread.start, thread.entries.length)
+      thread.restoreDraft()
       $('draft').value = text
     }
     if (pending!==request) return
@@ -1089,6 +1149,7 @@ const actions = {
   },
   connectionSettings,recap,
   free:goFree,
+  resumeVoice:()=>resumeClass(true),resumeText:()=>resumeClass(false),
   stopComparison:()=>stopComparison(),
   retryOpening:()=>send(true),meetVoice:()=>enterClass(true),meetText:()=>enterClass(false),
   ...voicePicker.actions,

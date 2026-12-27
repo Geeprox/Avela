@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {setImmediate as flush} from 'node:timers/promises'
 import {createVoice} from '../web/voice.js'
 
-async function room(t, lookup, offerRecording) {
+async function room(t, lookup, offerRecording,guideLesson) {
   const sent=[], events=[]
   const mic=Object.assign(new EventTarget(),{stop:t.mock.fn()})
   const stream={getTracks:()=>[mic],getAudioTracks:()=>[mic]}
@@ -21,7 +21,7 @@ async function room(t, lookup, offerRecording) {
     Object.defineProperty(globalThis,name,{configurable:true,value})
     t.after(()=>original ? Object.defineProperty(globalThis,name,original) : delete globalThis[name])
   }
-  const voice=createVoice({audio:{},exchange:async()=>({sdp:'answer'}),onEvent:event=>events.push(event),lookup,offerRecording})
+  const voice=createVoice({audio:{},exchange:async()=>({sdp:'answer'}),onEvent:event=>events.push(event),lookup,offerRecording,guideLesson})
   t.after(()=>voice.dispose())
   await voice.start()
   function emit(event) {
@@ -42,6 +42,37 @@ async function room(t, lookup, offerRecording) {
   }
   return {voice,mic,sent,events,batch,emit}
 }
+
+test('A32 迟到、重复或取消的委托不能在改口后改课或再次递提示',async t=>{
+  const apply=t.mock.fn(()=>({offered:true,updated:true,kept:false}))
+  const {sent,batch,emit}=await room(t,undefined,undefined,apply)
+  const change={keep:false,direction:'让她说完',hint:'What made…'}
+  const tool={name:'guide_lesson',status:'completed',arguments:JSON.stringify(change)}
+  const old=batch('old')
+  old.call('1','',tool)
+  emit({type:'session.input_transcript.delta',delta:'Wait, I meant…'})
+  old.done()
+  await flush()
+  assert.equal(apply.mock.callCount(),0)
+  assert.equal(JSON.parse(sent[0].item.output).status,'superseded')
+  const first=batch('early','x'),last=batch('later','y')
+  first.call('2','',tool)
+  last.call('3','',tool)
+  last.done()
+  first.done()
+  await flush()
+  last.done()
+  for (const [i,override] of [{status:'incomplete'},{arguments:'{}]'},{}].entries()) {
+    const skipped=batch('skip'+i)
+    skipped.call('other'+i,'',{...tool,...override})
+    skipped.done(i===2?'response.cancelled':'response.completed')
+  }
+  await flush()
+  assert.equal(apply.mock.callCount(),1)
+  assert.deepEqual(apply.mock.calls[0].arguments,[change])
+  assert(!JSON.stringify(sent).includes(change.hint))
+  assert.equal(sent.filter(x=>x.item && JSON.parse(x.item.output).offered).length,1)
+})
 
 test('Live 只在委托完成后返回匹配的查询结果，重复事件不重查、不重启委托',async t=>{
   const lookup=t.mock.fn(async()=>({clues:['有提示时能接话']}))

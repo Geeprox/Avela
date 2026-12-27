@@ -46,7 +46,7 @@ async function recall(item, lookup, signal) {
   return unavailable
 }
 
-export function createVoice({audio, exchange, onEvent, lookup, onLevels,offerRecording}) {
+export function createVoice({audio, exchange, onEvent, lookup, onLevels,offerRecording,guideLesson}) {
   const controller = new AbortController()
   const {signal} = controller
   const tasks = new Map()
@@ -87,7 +87,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels,offerRec
   let answered = false
   let peer, channel, microphone, remote
   let deadline, meter, muteDeadline
-  let playback=false,learnerRevision=0,previousMute
+  let playback=false,learnerRevision=0,previousMute,order=0,guided=0
   function guard(value) {
     if(playback===value)return
     if(value)previousMute=audio.muted
@@ -240,7 +240,20 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels,offerRec
     // The configured backend is sequential. Bound reads even for an unexpected batch.
     let offered=false
     const reads = task.items.slice(0,8).map(async (item, i) => {
-      if(item.name==='offer_recording' && offerRecording && task.revision===learnerRevision && !offered &&
+      if(item.name==='guide_lesson' && guideLesson && task.items.length===1 &&
+         (!item.status || item.status==='completed') && typeof item.arguments==='string' && item.arguments.length<=2048) {
+        if (task.order<=guided || task.revision!==learnerRevision) {
+          outputs[i]=JSON.stringify({status:'superseded'})
+          return
+        }
+        try {
+          const applied=guideLesson(JSON.parse(item.arguments))
+          if (applied) {
+            guided=task.order
+            outputs[i]=JSON.stringify(applied)
+          }
+        } catch {}
+      } else if(item.name==='offer_recording' && offerRecording && task.revision===learnerRevision && !offered &&
          (!item.status || item.status==='completed') && typeof item.arguments==='string' && item.arguments.length<=2048) {
         try {
           const args=JSON.parse(item.arguments)
@@ -279,7 +292,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels,offerRec
         responses.add(response)
       }
       task?.controller?.abort()
-      tasks.set(id,{response,items:[],revision:start?learnerRevision:task?.revision??learnerRevision})
+      tasks.set(id,{response,items:[],revision:task?.revision??learnerRevision,order:task?.order??++order})
       if (tasks.size === 1 && !task) onEvent({type:'busy',value:true})
       return
     }

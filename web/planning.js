@@ -85,6 +85,8 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
       (p?'<p class="sub">更改目标会撤下原计划。</p>':'')+
       '<label class="private-option"><input role="switch" id="adapt" type="checkbox" '+(record.automatic?'checked':'')+'>课后自动调整课程</label>'+
       button('savePlan','保存','primary')+
+      (allowed(lesson()) && (!record.study || record.study.status==='active') ?
+        button('beginClass',record.study?'继续比较练法':'比较练法','row','','methods'):'')+
       button('designPlan',ready()?(p?'重新备课':'请 Elena 备课'):'保存并连接 OpenAI')+
       (record.brief||p||record.automatic||record.version?button('forgetPlan','清除本语言的记录与课程'):'')+'</section>')
     showView(view)
@@ -523,12 +525,12 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
       if (!remote) sync()
     },
     actions:{
-      journeyPage:showView,plan:()=>open(),profile:()=>open('profile'),async beginClass() {
+      journeyPage:showView,plan:()=>open(),profile:()=>open('profile'),async beginClass(value) {
         if (visible() && $('brief') && record && ($('brief').value.trim()!==record.brief || $('adapt').checked!==record.automatic)) {
           await run('save')
           if (issue || !record || visible()) return
         }
-        return begin()
+        return begin(value==='methods')
       },
       evaluate:()=>{if (!ready()) return ui.settings();tab='plan';run('design')},
       checkReview:()=>task?.check?.(),

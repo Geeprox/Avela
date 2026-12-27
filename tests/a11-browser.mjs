@@ -27,7 +27,9 @@ export async function comparisonClassroom(browser,root) {
     await inside.locator('.j-link[data-value=study]').click()
   }
   const teach=async words=>{
-    await act('beginClass')
+    await act('plan',page.locator('nav'))
+    await inside.locator('.j-link[data-value=course]').click()
+    await inside.locator('[data-act=beginClass][data-value=methods]').click()
     await page.fill('#firstWords',words)
     assert(!await page.isChecked('#comparison'))
     await page.check('#comparison')

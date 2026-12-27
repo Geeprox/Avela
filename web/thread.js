@@ -1,9 +1,14 @@
 import {deliveredNote} from './listening.js'
-import {evidenceMessages,switchLanguage,printedWords,flagReading} from './evidence.js'
+import {evidenceMessages,switchLanguage,printedWords,flagReading,normalize} from './evidence.js'
 
 const encoder=new TextEncoder()
 const gapCost=encoder.encode(',"gapBefore":true').length
 const hasWords=/[\p{L}\p{N}]/u
+
+export function lessonLine(value,limit=160) {
+  return typeof value==='string' && value.length<=limit && value.isWellFormed() &&
+    !/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(value) && (value==='' || hasWords.test(value))
+}
 
 // Only a preference for keeping original turns together under compression.
 // Never put a synthetic exchange across a gap, a change of role or a missing turn.
@@ -16,12 +21,18 @@ export function* exchanges(messages) {
   const chosen=[],conditions=[]
   for (let i=messages.length-1;i>0;i--) {
     const m=messages[i],before=messages[i-1]
+    if (m.keepExchange && m.role==='user' && !m.contextOnly) {
+      // The learner may switch media before Elena answers.
+      chosen.push(i)
+      continue
+    }
     if (!adjacent(i)) continue
     const presented=m.role==='user' && (m.afterHint || m.cue?.audio==='blocked' || m.cue?.overlap)
     if (m.role==='assistant' && m.keepExchange) chosen.push(i)
     else if (presented || before.overlapAfter) conditions.push(i)
   }
   for (const i of [...chosen,...conditions]) {
+    if (!adjacent(i)) {yield [i];continue}
     // A reply to the teacher's intervention can contradict the original guess.
     const pair=[i-1,i]
     const lead=messages[i].role==='assistant' && adjacent(i-1)
@@ -149,6 +160,10 @@ export class Thread {
   start = 0
   spokenLanguage = ''
   #offer
+  #working
+  #spokenHint
+  #opened=false
+  #helped=new WeakSet()
   #recordings=new WeakMap()
   #kept=new WeakSet()
   #shownHints = new WeakMap()
@@ -244,16 +259,55 @@ export class Thread {
     if (this.#offer?.hint) return this.#offer
   }
 
+  // One replaceable, in-memory teaching intention. Never a transcript entry.
+  // Point at a real fragment so a late caption can move it without copying it.
+  direction(language) {
+    if (this.#working?.language===language) return this.#working.direction
+  }
+
+  clearGuidance() {
+    this.#working=undefined
+    this.#spokenHint=undefined
+    this.#opened=false
+  }
+
+  get spokenHint() { return this.#spokenHint }
+
+  guideLive(change,allowHint) {
+    const {direction,keep,hint}=change??{}
+    const limits=this.limits()
+    if (!this.spokenLanguage || !this.fragments || limits.privateSession || limits.noAssessment ||
+        !lessonLine(direction) || !lessonLine(hint,64) || typeof keep!=='boolean' ||
+        Object.keys(change).length!==3) return
+    const piece=this.fragments.findLast(piece=>piece.role==='user' && hasWords.test(piece.delta))
+    const entry=piece ? this.#owners.get(piece) : this.entries.slice(this.start).findLast(item=>item.role==='user' && hasWords.test(item.text))
+    if (keep && (!entry || piece?.late || entry.language!==this.spokenLanguage || entry.rolePlay!==this.rolePlay)) return
+    this.#working={language:this.spokenLanguage,direction:direction.trim(),...keep && (piece?{piece}:{entry})}
+    this.#spokenHint=allowHint && hint ? {hint:hint.trim()} : undefined
+    return {updated:true,kept:keep,offered:!!this.#spokenHint}
+  }
+
+  openSpokenHint(offer) {
+    if (!offer || offer!==this.#spokenHint || offer.open) return
+    offer.open=true
+    this.#opened=true
+    const term=normalize(offer.hint)
+    if(!this.#printed.has(term))this.#printed.set(term,this.#printed.size+1)
+    return offer.hint
+  }
+
   revealHint() {
     if (this.#offer?.hint) this.#shownHints.set(this.entries.at(-1),this.#offer.hint)
   }
 
   dismissOffer() {
     this.#offer=undefined
+    this.#spokenHint=undefined
   }
 
   setRolePlay(active) {
     this.dismissOffer()
+    this.clearGuidance()
     this.rolePlay=active ? ++this.#plays : undefined
   }
 
@@ -269,13 +323,29 @@ export class Thread {
 
   write(role,text,language,offer) {
     this.#offer=role==='assistant' ? offer : undefined
+    this.#spokenHint=undefined
     this.entries.push({role,text,language,...this.rolePlay && {rolePlay:this.rolePlay}})
+    if (role==='user' && this.#opened) {
+      this.#helped.add(this.entries.at(-1))
+      this.#opened=false
+    }
     if(role==='user') this.#exposed.set(this.entries.at(-1),this.#printed.size)
   }
 
-  reply({text,offer,keepExchange},language) {
+  restoreDraft() {
+    const entry=this.entries.at(-1)
+    if (entry?.role!=='user' || entry.voice) return
+    if (this.entries.length>this.start && this.#helped.has(entry)) this.#opened=true
+    this.entries.pop()
+    this.start=Math.min(this.start,this.entries.length)
+  }
+
+  reply({text,offer,keepExchange,guidance},language) {
     const previous=this.entries.length>this.start && this.entries.at(-1)
     this.write('assistant',text,language,offer)
+    if (guidance && lessonLine(guidance.direction) && typeof guidance.keep==='boolean' &&
+        previous?.role==='user' && previous.language===language && previous.rolePlay===this.rolePlay)
+      this.#working={language,direction:guidance.direction.trim(),entry:guidance.keep?previous:undefined}
     if (keepExchange===true && previous?.role==='user' && previous.language===language &&
         previous.rolePlay===this.rolePlay) this.#kept.add(this.entries.at(-1))
   }
@@ -287,6 +357,7 @@ export class Thread {
     this.fragments = null
     this.setRolePlay(false)
     this.#shownHints = new WeakMap()
+    this.#helped = new WeakSet()
     this.#recordings = new WeakMap()
     this.#kept = new WeakSet()
     this.#printed.clear()
@@ -298,13 +369,20 @@ export class Thread {
   fragment({role, delta, start_ms, end_ms},recording) {
     if (this.fragments===null) return
     let update
-    this.dismissOffer()
+    this.#offer=undefined
     const previous = this.fragments.at(-1)?.end ?? 0
     const start = Number.isFinite(start_ms) ? start_ms : previous
     const end = Number.isFinite(end_ms) ? end_ms : start
     const late = start < (this.fragments.at(-1)?.start ?? 0)
     const timed=Number.isFinite(start_ms) && start_ms>=0 && Number.isFinite(end_ms) && end_ms>start_ms
     this.fragments.push({role,delta,start,end,timed,late,separate:!!recording,rolePlay:this.rolePlay,exposed:this.#printed.size})
+    if (role==='user' && !late && hasWords.test(delta)) {
+      this.#spokenHint=undefined
+      if (this.#opened) {
+        this.#helped.add(this.fragments.at(-1))
+        this.#opened=false
+      }
+    }
     if (late) {
       this.fragments.sort((a,b) => a.start - b.start)
       this.entries.length = this.boundary
@@ -344,6 +422,7 @@ export class Thread {
       }
       if (item.role==='user') {
         const entry=this.entries.at(-1)
+        if (this.#helped.has(item)) this.#helped.add(entry)
         this.#exposed.set(entry,Math.min(item.exposed,this.#exposed.get(entry)??Infinity))
         this.#carryTurn(item,entry,redrawn)
       }
@@ -374,8 +453,8 @@ export class Thread {
     return entries.map((entry,i)=>{
       const previous=entries[i-1]
       afterHint=entry.role==='user' && (!language || language===entry.language) &&
-        previous && previous.language===entry.language && previous.rolePlay===entry.rolePlay &&
-        (this.#shownHints.has(previous) || afterHint && previous.voice && entry.voice)
+        (this.#helped.has(entry) || previous && previous.language===entry.language && previous.rolePlay===entry.rolePlay &&
+        (this.#shownHints.has(previous) || afterHint && previous.voice && entry.voice))
       if (afterHint) return {...entry,afterHint:true}
       const shownHint=this.#shownHints.get(entry)
       if (shownHint && (!language || language===entry.language)) return {...entry,shownHint}
@@ -405,6 +484,7 @@ export class Thread {
       for (const [i,row] of local.entries()) if(row.possibleRepeat) marked[i]={...marked[i],possibleRepeat:true}
     }
     const messages=[]
+    const anchor=this.#working?.entry || this.#owners.get(this.#working?.piece)
     for (const [index,{role,voice,allowed,possibleRepeat,afterHint,shownHint}] of marked.entries()) {
       const entry=eligible[index]
       const text=shownHint ? entry.text+'\n已展开的提示「'+shownHint+'」' : entry.text
@@ -423,8 +503,11 @@ export class Thread {
           }
         }
         const cue=this.#cues.get(entry)
-        if (!reflection && eligibleLesson && entry.language===language && !contextOnly &&
-            this.#kept.has(entry)) message.keepExchange=true
+        if (!reflection && eligibleLesson && entry.language===language && !contextOnly) {
+          const answered=eligible[index-1]===anchor && anchor && entry.role==='assistant' && entry.rolePlay===anchor.rolePlay
+          const waiting=entry===anchor && eligible[index+1]?.role!=='assistant'
+          if (this.#kept.has(entry) || answered || waiting) message.keepExchange=true
+        }
         if (eligibleLesson && intent==='learn' && language===entry.language && !contextOnly &&
             this.#overlapAfter.has(entry)) message.overlapAfter=true
         if (cue && intent==='learn' && eligibleLesson && index>0 && language===entry.language &&

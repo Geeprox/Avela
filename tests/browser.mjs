@@ -285,7 +285,7 @@ try {
       if (listeningOnly) return
       await sceneContinuity({page,provider,requests})
       data.context='Class and disclosure preferences retained across role play, voice and text. New class isolated.'
-      await arrivalClassroom({page,provider})
+      data.arrivalFixture=await arrivalClassroom({page,provider})
       data.arrival='First class, no empty save, opt out, text goal then voice, two reviews after reset.'
     }
     if (arrivalOnly) return meet()

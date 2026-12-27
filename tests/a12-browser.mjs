@@ -107,7 +107,7 @@ export async function ordinaryClassroom(browser,root) {
     for(const text of words) {
       await act('beginClass')
       await page.fill('#firstWords',text)
-      assert(!await page.isChecked('#comparison'))
+      assert.equal(await page.locator('#comparison').count(),0)
       await act('meetText')
       await wait('finish')
       assert(!(await review()).study)

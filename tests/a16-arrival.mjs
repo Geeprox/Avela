@@ -163,18 +163,63 @@ export async function arrivalClassroom({page,provider}) {
     assert.deepEqual(sent.slice(1),[first,second].map(text=>({background:true,auto:true,words:[[text,false]]})))
     assert.deepEqual(reviewed,[{text:goal,previous:undefined},{text:first,previous:titles.get(goal)},
       {text:second,previous:titles.get(first)}])
+    // Enter before a preparation can finish. Choosing text must neither
+    // open the microphone nor wait for, or later switch to, a proposed scene.
+    const viewport=page.viewportSize()
+    const timing={}
+    await hold(page,app.origin+'/api/scenario',async()=>{
+      const flight=page.waitForRequest(app.origin+'/api/scenario')
+      await reopen()
+      await flight
+      for (const [width,height] of [[320,568],[390,844],[1440,900]]) {
+        await page.setViewportSize({width,height})
+        await page.evaluate(()=>document.fonts.ready)
+        for (const action of ['resumeVoice','resumeText','beginClass','scene']) {
+          const item=page.locator('#utility [data-act='+action+']')
+          await item.waitFor({timeout:3500})
+          assert(await item.evaluate(el=>{
+            const r=el.getBoundingClientRect()
+            return r.width>40 && r.height>=40 && r.left>=0 && r.right<=innerWidth &&
+              el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+          }),action+' not reachable at '+width)
+        }
+      }
+      await page.setViewportSize(viewport)
+      await act('beginClass')
+      assert(await page.locator('#privateLesson').isVisible())
+      assert(!await page.locator('#comparison').count())
+      await page.keyboard.press('Escape')
+      const request=page.waitForRequest(app.origin+'/api/chat')
+      const start=performance.now()
+      await act('resumeText')
+      const body=(await request).postDataJSON()
+      assert(body.opening && body.canGuide && !body.comparison && body.scene==='free')
+      assert.equal(body.memoryRevision!==null,true)
+      assert(!body.lessonDirection && !body.messages.length)
+      await page.locator('#utility [data-act=finish]').waitFor()
+      assert(!await page.locator('#sheet').isVisible())
+      timing.pendingSceneMs=Math.round(performance.now()-start)
+    })
+    await finish()
+    await home()
     warm=true
+    const readyAt=performance.now()
     const preview=page.waitForResponse(r=>r.url().endsWith('/api/visual'),{timeout:8000})
     await reopen()
     await preview
     await page.getByText('决定去看哪一场临展。',{exact:true}).waitFor()
     assert(!await page.getByText('Gallery pass').count())
-    await begin()
+    timing.previewMs=Math.round(performance.now()-readyAt)
     const chat=page.waitForRequest(r=>r.url().endsWith('/api/chat'))
-    await enter(false)
+    const start=performance.now()
+    await act('resumeText')
     assert.equal((await chat).postDataJSON().desk.material.title,'Gallery pass')
     await page.getByText('Clay works',{exact:true}).waitFor()
+    timing.visibleMs=Math.round(performance.now()-start)
+    await page.locator('#utility [data-act=finish]').waitFor()
+    timing.preparedSceneMs=Math.round(performance.now()-start)
     assert.equal(printed,1)
+    return timing
   } finally {
     page.off('request',capture)
     await page.goto('about:blank').catch(()=>{})

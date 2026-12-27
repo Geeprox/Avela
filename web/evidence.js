@@ -31,7 +31,7 @@ const claim=new RegExp(
   '(?:我|本人)(?:已经|可以|大概|基本上?)?(?:会|能|擅长|懂)(?:用|说|讲)?\\s*(?:'+names+')|'+
   '\\bmy (?:'+names+') (?:is|level|skills)|'+
   "\\bi (?:can(?:not|[’']t)?|speak|know|am able to|am fluent in)\\b[^.?!\\n]{0,100}\\b(?:"+names+")\\b",'i')
-const normalize=text=>text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
+export const normalize=text=>text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
 const words=new Intl.Segmenter('und',{granularity:'word'})
 const minInferredSentenceWords=3
 const sentenceBreak=/([。!?؟:\r\n]+|(?<!\.)\.(?!\.)|(?<=\p{Script=Han}),(?=\s*\p{Script=Latin})|(?<=\p{Script=Latin}),(?=\s*\p{Script=Han}))/u

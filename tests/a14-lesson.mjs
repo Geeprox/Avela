@@ -46,7 +46,7 @@ export async function playLesson(page) {
   await begin.click()
   await page.fill('#firstWords',wish)
   await page.check('#reviewClass')
-  assert(!await page.isChecked('#comparison'))
+  assert.equal(await page.locator('#comparison').count(),0)
   for (const {text} of turns.filter(x=>x.role==='user')) {
     const sent=page.waitForResponse(r=>r.url().endsWith('/api/chat'))
     if (text===wish) await page.locator('[data-act=meetText]').click()

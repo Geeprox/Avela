@@ -8,6 +8,10 @@
 .arrival #utility .join:hover { transform:translateY(-2px); background:#fff5dd }
 .arrival #utility .join svg { color:inherit; width:20px; height:20px }
 .arrival #utility .casual { min-height:44px }
+.arrival #utility:has(.before-class) {display:grid;grid-template-columns:max-content max-content;justify-content:start;row-gap:6px}
+.arrival #utility .before-class {grid-column:1/-1;display:flex;align-items:center;gap:1.25em}
+.arrival #utility .before-class button {font-size:13px;color:#f2eee3cc;letter-spacing:.03em}
+.arrival #utility .before-class button:hover {color:var(--gold)}
 #sheet[data-panel=begin] { width:min(480px,calc(100% - 28px)) }
 #sheet[data-panel=begin] .kicker { font-size:13px; color:var(--gold); letter-spacing:.1em; border-top:1px solid var(--edge); padding-top:21px }
 #sheet[data-panel=begin] #firstWords { width:100%; min-height:48px; margin:0 0 17px; font-size:16px; padding:13px 15px; border-radius:15px }
