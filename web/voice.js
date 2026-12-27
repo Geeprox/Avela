@@ -6,7 +6,7 @@ const closeReason = {
   connection_lost: '语音已断开，请重新接通。'
 }
 
-function gatherIce(peer, signal) {
+export function gatherIce(peer, signal) {
   if (peer.iceGatheringState === 'complete') return
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => done(true), 10_000)

@@ -100,3 +100,43 @@ body:has(#sheet[open]:is([data-panel=recap],[data-panel=scenes],[data-panel=begi
   #sheet .sheetBody { padding-bottom:max(18px,env(safe-area-inset-bottom)) }
   #sheet .preference select { font-size:16px; min-height:44px }
 }
+
+/* Keep the search and transport within reach while browsing the voices. */
+.voice-pref #voiceId { flex:1; justify-content:space-between; text-align:left }
+.voice-pref #voiceId span+span { display:inline-flex; align-items:center; gap:5px; color:var(--gold) }
+#sheet .listen { position:relative; min-width:44px; min-height:44px; gap:5px; color:var(--gold); border-radius:50% }
+.voice-pref .listen { padding-inline:8px; font-size:14px }
+#sheet .voice-pref .listen { border-radius:14px }
+#sheet .listen:is(:hover,[data-state]) { background:#ffe1a814 }
+#sheet .listen[data-state=loading]::after { content:""; position:absolute; inset:5px; border:1.5px solid var(--gold); border-right-color:transparent; border-radius:inherit; animation:load-voice .9s linear infinite }
+#sheet .voice-pref .listen[data-state=loading]::after { animation:none }
+#sheet .listen[data-state=playing] { color:#182322; background:var(--gold) }
+@keyframes load-voice { to { transform:rotate(1turn) } }
+@media (prefers-reduced-motion:reduce) {
+  #sheet .listen[data-state=loading]::after { animation:none }
+}
+#sheet .voice-message:not(:empty) { padding-block:8px; color:#ffccad; font-size:14px }
+#sheet[data-panel=voices] { width:min(454px,calc(100% - 28px)); overflow:hidden }
+#sheet[data-panel=voices] .sheetBody { height:min(80dvh,690px); display:flex; flex-direction:column; padding-bottom:env(safe-area-inset-bottom,0) }
+#sheet[data-panel=voices] .sheetHeader { flex:none }
+#sheet .voice-back { width:44px; margin-left:-10px; margin-right:auto }
+#sheet .voice-back svg { transform:rotate(180deg) }
+#sheet[data-panel=voices] .circle { margin-left:auto }
+#sheet[data-panel=voices] #inside { min-height:0; flex:1; display:flex; flex-direction:column }
+#sheet #voiceSearch { width:100%; flex:none; min-height:44px; padding:9px 14px; border-radius:14px; background:#0c14153b; border:1px solid var(--edge); font-size:16px; margin:0 0 8px }
+#sheet #voiceSearch::placeholder { color:#a4b1aa }
+#voiceList { overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; margin:0 -8px; padding:0 8px 20px; flex:1 }
+#voiceList h3 { font-weight:500; font-size:13px; letter-spacing:.06em; color:var(--gold); margin:18px 0 5px }
+#voiceList .voice-option { display:flex; align-items:center; gap:8px; min-height:56px }
+#voiceList .voice-option+.voice-option { border-top:1px solid #f8f1db14 }
+#voiceList [data-act=useVoice] { text-align:left; flex:1; justify-content:flex-start; min-height:54px; gap:12px; font-size:17px }
+#voiceList [data-act=useVoice] small { color:#b6c3bc; font-size:13px }
+#voiceList [data-act=useVoice] svg { visibility:hidden; color:var(--gold); margin-left:auto }
+#voiceList [aria-pressed=true] span { color:var(--gold); font-weight:600 }
+#voiceList [aria-pressed=true] svg { visibility:visible }
+#voiceList .listen:not([data-state])::before { content:""; position:absolute; inset:5px; border:1px solid var(--edge); border-radius:50% }
+#noVoices { text-align:center; padding-block:25px }
+@media (max-width:540px) {
+  dialog#sheet[data-panel=voices] { width:100% }
+  #voiceList [data-act=useVoice] { gap:8px; font-size:16px }
+}

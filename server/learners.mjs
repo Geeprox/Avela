@@ -2,6 +2,7 @@ import {randomBytes,randomUUID} from 'node:crypto'
 import {closeSync,constants,fchmodSync,mkdirSync,openSync,statSync} from 'node:fs'
 import {dirname} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
+import {defaultVoice,isVoice} from '../web/live-voices.js'
 
 function reject(status,message) {
   throw Object.assign(new Error(message),{status})
@@ -40,11 +41,15 @@ export function createLearners(file = ':memory:') {
           id TEXT PRIMARY KEY, identity TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
           salt BLOB NOT NULL, verifier BLOB NOT NULL
         ) STRICT;
-        CREATE TABLE IF NOT EXISTS learner_voice (
+        CREATE TABLE IF NOT EXISTS learner_preferences (
           learner_id TEXT PRIMARY KEY REFERENCES learner(id) ON DELETE CASCADE,
-          voice TEXT NOT NULL CHECK (voice IN ('bailin','tanyang'))
+          voice TEXT NOT NULL
         ) STRICT;
       `)
+      // A26 constrained its table to two voices. Preserve it for rollback and
+      // import each preference only if it hasn't been set in this version.
+      if (connection.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='learner_voice'").get())
+        connection.exec('INSERT OR IGNORE INTO learner_preferences (learner_id,voice) SELECT learner_id,voice FROM learner_voice')
     } catch (err) {
       connection.close()
       throw err
@@ -95,13 +100,14 @@ export function createLearners(file = ':memory:') {
 
   function voice(token) {
     const {id}=resolve(token)
-    return database().prepare('SELECT voice FROM learner_voice WHERE learner_id=?').get(id)?.voice ?? 'bailin'
+    const value=database().prepare('SELECT voice FROM learner_preferences WHERE learner_id=?').get(id)?.voice
+    return isVoice(value) ? value : defaultVoice
   }
 
   function setVoice(token,value) {
     const {id}=resolve(token)
-    if (!['bailin','tanyang'].includes(value)) reject(400,'请选择音色。')
-    database().prepare(`INSERT INTO learner_voice (learner_id,voice) VALUES (?,?)
+    if (!isVoice(value)) reject(400,'请选择音色。')
+    database().prepare(`INSERT INTO learner_preferences (learner_id,voice) VALUES (?,?)
       ON CONFLICT(learner_id) DO UPDATE SET voice=excluded.voice`).run(id,value)
     return {voiceId:value}
   }

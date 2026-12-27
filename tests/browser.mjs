@@ -121,7 +121,7 @@ const provider = createProvider({fetchImpl:async (url,request) => {
   if (url.endsWith('/responses')) return Response.json({output:[{type:'message',role:'assistant',
     content:[{type:'output_text',text:syntheticReply(body)}]}],usage:{input_tokens:20,output_tokens:8}})
   assert.equal(body.transport.type,'webrtc')
-  const answer = await peer.evaluate(async sdp=>{
+  const answer = await peer.evaluate(async ({sdp,sample})=>{
     const pc = window.pc = new RTCPeerConnection()
     window.actions = []
     window.desk = []
@@ -144,21 +144,41 @@ const provider = createProvider({fetchImpl:async (url,request) => {
       }
       const begin = ()=>{
         window.send({type:'session.started'})
+        if (sample) {
+          window.signalUntil=performance.now()+850
+          return
+        }
         window.send({type:'session.output_transcript.delta',delta:'I tried',start_ms:50,end_ms:260})
         window.send({type:'session.output_transcript.delta',delta:' pottery.',start_ms:280,end_ms:680})
       }
       if(channel.readyState === 'open') begin()
       else channel.onopen = begin
     }
-    const source = await navigator.mediaDevices.getUserMedia({audio:true})
-    pc.addTrack(source.getAudioTracks()[0],source)
+    if (sample) {
+      const track=new MediaStreamTrackGenerator({kind:'audio'})
+      const writer=track.writable.getWriter()
+      const timer=setInterval(async()=>{
+        const data=new Float32Array(960)
+        if (performance.now()<window.signalUntil) for (let i=0;i<data.length;i++) data[i]=Math.sin(i*Math.PI/48)*.18
+        const packet=new AudioData({format:'f32',sampleRate:48000,numberOfFrames:960,numberOfChannels:1,
+          timestamp:Math.round(performance.now()*1000),data})
+        try {await writer.write(packet)} catch {clearInterval(timer)} finally {packet.close()}
+      },20)
+      const release=()=>{clearInterval(timer);track.stop();pc.close()}
+      pc.addEventListener('datachannel',({channel})=>channel.addEventListener('close',release))
+      setTimeout(release,12000)
+      pc.addTrack(track,new MediaStream([track]))
+    } else {
+      const source = await navigator.mediaDevices.getUserMedia({audio:true})
+      pc.addTrack(source.getAudioTracks()[0],source)
+    }
     await pc.setRemoteDescription({type:'offer',sdp})
     await pc.setLocalDescription(await pc.createAnswer())
     if(pc.iceGatheringState !== 'complete') await new Promise(resolve=>{
       pc.onicegatheringstatechange=()=>{ if(pc.iceGatheringState === 'complete') resolve() }
     })
     return pc.localDescription.sdp
-  },localOnly(body.transport.sdp))
+  },{sdp:localOnly(body.transport.sdp),sample:!body.session.delegation})
   return Response.json({transport:{sdp:localOnly(answer)}})
 }})
 try {
@@ -233,6 +253,7 @@ try {
       if (location.protocol==='about:') return
       const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
       navigator.mediaDevices.getUserMedia = async constraints=>{
+        window.micRequests=(window.micRequests||0)+1
         const media = await capture(constraints)
         window.input = media.getAudioTracks()[0]
         return media

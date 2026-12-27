@@ -32,7 +32,9 @@ macOS 会自动打开浏览器，其他平台请打开终端显示的完整本�
 
 第一次点「和 Elena 见面」，选择名字或添加学习者。以后在同一浏览器重开会记住上次选择。点右上角名字即可切换。每个人有各自的计划、记忆、手记和偏好。家庭档案不设密码，能打开这台设备上课堂的人都能切换和查看其他档案，请只在受信任的设备使用。
 
-在「设置 → 音色」可以选 Bailin 或 Tanyang，默认 Bailin。选择跟随学习档案，在下次通话生效。可用音色见 [GPT-Live 音色表](https://developers.openai.com/api/docs/guides/live-conversations)。
+在「设置 → 音色」点播放键试听，点名字选用。每位学习者单独保存，下次通话生效，默认 Bailin。可以按名字、语言或地区搜索 [Live 的 48 种内置音色](https://developers.openai.com/api/reference/resources/live/methods/create)。
+
+普通话的 [Bailin](web/voices/bailin.mp3) 和 [Tanyang](web/voices/tanyang.mp3) 样音由 GPT-Live 1.2 生成。用其他音色或换了模型，第一次试听会连接 Live。试听只用固定示例，无需麦克风。
 
 「我的学习」打开后直接看今天练什么。点「计划」可改目标和备课偏好，点「我的能力」可核对、更正或撤回学习记录。
 

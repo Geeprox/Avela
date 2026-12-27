@@ -32,7 +32,8 @@ const assets = new Map([
   ['/memory.css', 'text/css; charset=utf-8'],
   ['/scenes/desk.webp','image/webp'],['/scenes/coast.webp','image/webp'],
   ['/scenes/inlet.svg','image/svg+xml'],
-  ...['classroom','tide','coast','folio','spreads','voice','thread','evidence','icons','memory','desk','studio','transfer'].map(name => ['/' + name + '.js','text/javascript; charset=utf-8']),
+  ['/voices/bailin.mp3','audio/mpeg'],['/voices/tanyang.mp3','audio/mpeg'],
+  ...['classroom','tide','coast','folio','spreads','voice','audition','live-voices','voice-meter','voice-picker','thread','evidence','icons','memory','desk','studio','transfer'].map(name => ['/' + name + '.js','text/javascript; charset=utf-8']),
   ...['harbour','train'].flatMap(place => [
     ['/scenes/' + place + '.webp','image/webp'], ['/scenes/' + place + '.mp3','audio/mpeg']
   ])
@@ -159,6 +160,29 @@ export async function launch({port = 0, edge, hosted, vault, memoryFile = ':memo
         if ([400,401,409].includes(error.status)) return fail(error.status,error.message)
         return fail(503,'学习档案暂不可用。')
       }
+      const phase=edge && req.headers['x-avela-classroom']
+      // Samples never open the lesson database or change the saved voice.
+      if (route==='/api/audition') {
+        if (!person) return fail(401,'请选择学习者。')
+        if (edge) {
+          if (!['prepare','finish'].includes(phase)) return fail(403,'请更新 Avela 连接程序。')
+          return json(res,200,{phase})
+        }
+        const key=await vault.get()
+        if (!key) return fail(401,'请先连接 OpenAI。')
+        try {
+          const {sdp,voiceId}=body
+          const result=await provider.audition({sdp,voiceId},key,abort.signal)
+          learners.resolve(session)
+          if (!res.destroyed) json(res,200,result)
+        } catch (err) {
+          if (res.destroyed) return
+          if (Number.isInteger(err.status) && err.status>=400 && err.status<=599)
+            return fail(err.status,err.message)
+          return fail(502,'试听失败，请重试。')
+        }
+        return
+      }
       if (hosted) {
         if (route==='/api/status') return json(res,200,{
           key:await vault.status(),models:provider.models,hosted:true,mac:false
@@ -223,7 +247,6 @@ export async function launch({port = 0, edge, hosted, vault, memoryFile = ':memo
       const planning = ['/api/plan','/api/plan/study','/api/plan/read','/api/plan/history','/api/plan/save','/api/plan/forget','/api/plan/correct','/api/plan/retract','/api/plan/cancel'].includes(route)
       const language = body.language===undefined ? '英语' : body.language
       const {version,brief,automatic}=body
-      const phase=edge && req.headers['x-avela-classroom']
       if (route==='/api/lesson/recall') {
         if (!person || !useMemory || body.intent!=='learn') return fail(403,'本次不查询个人学习记录。')
         const query=body.query

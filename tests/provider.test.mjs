@@ -1,3 +1,4 @@
+import {liveVoices} from '../web/live-voices.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createProvider } from '../server/provider.mjs'
@@ -163,4 +164,30 @@ test('a deadline expiry is distinct from caller cancellation', async t => {
   const api = mock({})
   await assert.rejects(api.chat(chat, key), { status: 504 })
   assert.equal(api.calls.length, 0)
+})
+
+test('Live 课堂与试听使用同一份内置音色表，示例不带课堂、私有指令或工具',async()=>{
+  const expected='aabha alloy ash bailin ballad beacon bossa brise calandria cedar cinder compas coral delta destello echo flitz gleam halo harema hornero juni lino luciernaga marin meridian nader nira noeul nuri orkun pearl quartz ripple sage sandeul senda shida shimmer sillage stone tanyang tempo verse vesper willow yaz yomna'.split(' ')
+  assert.deepEqual(liveVoices.map(v=>v.id).sort(),expected)
+  const api=mock({transport:{sdp:answer}},{liveModel:'live-fixture'})
+  for (const voiceId of expected) {
+    const body={sdp:offer,voiceId,...chat}
+    await api.live(body,key)
+    await api.audition({...body,instructions:'private',goal:'private'},key)
+    const [lesson,sample]=api.calls.slice(-2)
+    assert.equal(sample.url,lesson.url)
+    assert.equal(sample.body.session.model,lesson.body.session.model)
+    for(const {body} of [lesson,sample]) assert.equal(body.session.audio.output.voice,voiceId)
+    assert.deepEqual(sample.body.transport,{type:'webrtc',sdp:offer})
+    assert.equal(sample.body.session.store,false)
+    assert.equal(sample.body.session.delegation,undefined)
+    assert.doesNotMatch(JSON.stringify(sample.body),/private|下雨天/)
+    assert.deepEqual(sample.body.session.input,api.calls[1].body.session.input)
+  }
+  for (const voiceId of ['yulan','wutong','__proto__','Bailin',{},undefined])
+    await assert.rejects(api.audition({sdp:offer,voiceId},key),{status:400})
+  await assert.rejects(api.audition({sdp:'',voiceId:'marin'},key),{status:400})
+  assert.equal(api.calls.length,expected.length*2)
+  const mismatch=mock({session:{audio:{output:{voice:'ash'}}},transport:{sdp:answer}})
+  await assert.rejects(mismatch.audition({voiceId:'sage',sdp:offer},key),{status:502})
 })

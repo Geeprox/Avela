@@ -1,3 +1,4 @@
+import {liveVoices} from '../web/live-voices.js'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -103,4 +104,17 @@ test('音色只由会话本人设置，重新进入、跨会话和切换学习�
   assert.deepEqual(users.list(),[{name:'A'},{name:'B'}])
   users.setVoice(other.token,'bailin')
   assert.equal(users.voice(again.token),'bailin')
+})
+
+test('所有内置音色均可按人保存，拒绝任意自定义 ID',async t=>{
+  const users=accounts(t)
+  const a=await users.enter({mode:'create',name:'A'})
+  const b=await users.enter({mode:'create',name:'B'})
+  for (const {id} of liveVoices) {
+    assert.equal(users.setVoice(a.token,id).voiceId,id)
+    assert.equal(users.voice(a.token),id)
+    assert.equal(users.voice(b.token),'bailin')
+  }
+  assert.throws(()=>users.setVoice(a.token,{id:'voice_custom'}),{status:400})
+  assert.equal(users.voice(a.token),liveVoices.at(-1).id)
 })

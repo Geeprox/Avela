@@ -30,6 +30,61 @@ export function answer(payload) {
       {skill:'听辨',finding:'还需要实际听一听',basis:'unknown',evidence:'',probe:'换一位说话者。',ref:''}]})
 }
 
+async function auditions({page,requests,viewport}) {
+  const before=requests.length
+  const mic=()=>page.evaluate(()=>window.micRequests||0)
+  const previous=await mic()
+  await page.click('#voiceId')
+  const play=id=>'[data-act=audition][data-value='+id+']'
+  const ready=id=>page.locator(play(id)+'[data-state=playing]').waitFor({timeout:10000})
+  assert.equal(await page.locator('[data-act=useVoice]').count(),48)
+  assert.equal(await page.locator('[data-act=audition]').count(),48)
+  await viewport(390,844)
+  await page.fill('#voiceSearch','compas')
+  assert.deepEqual(await page.locator('[data-act=useVoice]:visible span').allTextContents(),['Compás'])
+  await page.fill('#voiceSearch','普通话')
+  assert.equal(await page.locator('[data-act=useVoice]:visible').count(),2)
+  await page.click(play('bailin'))
+  await ready('bailin')
+  await page.click(play('tanyang'))
+  await ready('tanyang')
+  assert.equal(await page.locator('[data-state=playing].listen').count(),1)
+  assert.equal(await page.getAttribute('[data-act=useVoice][aria-pressed=true]','data-value'),'bailin')
+  await page.click(play('tanyang'))
+  assert.equal(await page.locator('.listen[data-state]').count(),0)
+  assert.equal(requests.length,before)
+  await page.fill('#voiceSearch','Marin')
+  await page.click(play('marin'))
+  await ready('marin')
+  await page.locator(play('marin')+':not([data-state])').waitFor()
+  assert.equal(requests.at(-1).session.audio.output.voice,'marin')
+  assert.equal(requests.at(-1).session.delegation,undefined)
+  await page.click(play('marin'))
+  await ready('marin')
+  assert.equal(requests.length,before+1)
+  await page.fill('#voiceSearch','女声 英国')
+  assert.equal(await page.locator('[data-act=useVoice]:visible').count(),1)
+  assert.equal(await page.locator('.listen[data-state]').count(),0)
+  const blocked=Promise.withResolvers()
+  await page.route('**/api/audition',async route=>{
+    await blocked.promise
+    await route.fulfill({json:{error:'试听失败，请重试。'},status:503}).catch(()=>{})
+  },{times:1})
+  const sent=page.waitForRequest(r=>r.url().endsWith('/api/audition'))
+  await page.click(play('halo'))
+  await sent
+  await page.fill('#voiceSearch','')
+  await page.click(play('tanyang'))
+  await ready('tanyang')
+  blocked.resolve()
+  await page.keyboard.press('Escape')
+  await page.locator('.listen[data-state]').waitFor({state:'detached'})
+  assert.equal(await mic(),previous)
+  await viewport(1440,900)
+  await page.click('header [data-act=settings]')
+  assert.equal(await page.getAttribute('#voiceId','data-voice'),'bailin')
+}
+
 export async function family({page,peer,act,close,viewport,snap,requests}) {
   await viewport(1440,900)
   const enter=async (name,from='learners')=>{
@@ -43,9 +98,12 @@ export async function family({page,peer,act,close,viewport,snap,requests}) {
   }
   async function sound(value) {
     const saved=page.waitForResponse(r=>r.url().endsWith('/api/learners/voice') && r.ok())
-    await page.selectOption('#voiceId',value)
+    await page.click('#voiceId')
+    await page.click('[data-act=useVoice][data-value='+value+']')
     await saved
-    await page.locator('#voiceId:enabled').waitFor()
+    await page.locator('[aria-pressed=true][data-value='+value+']').waitFor()
+    await page.click('.voice-back')
+    assert.equal(await page.getAttribute('#voiceId','data-voice'),value)
   }
   const original='和邻居自然聊天'
   await enter('Lin')
@@ -60,8 +118,9 @@ export async function family({page,peer,act,close,viewport,snap,requests}) {
   await act('planScene')
   assert.match(await page.innerText('#line'),/门廊/)
   await act('settings','header')
-  assert.equal(await page.inputValue('#voiceId'),'bailin')
-  await sound({label:'Tanyang · 男声'})
+  assert.equal(await page.getAttribute('#voiceId','data-voice'),'bailin')
+  await auditions({page,requests,viewport})
+  await sound('tanyang')
   await close()
   await act('talk')
   await act('start')
@@ -72,6 +131,7 @@ export async function family({page,peer,act,close,viewport,snap,requests}) {
   const connected=requests.length
   await act('settings','header')
   await page.getByText('音色 · 下次通话',{exact:false}).waitFor()
+  assert.equal(await page.locator('[data-act=audition]').count(),0)
   await sound('bailin')
   await close()
   assert.equal(requests.length,connected)
@@ -94,7 +154,7 @@ export async function family({page,peer,act,close,viewport,snap,requests}) {
   await act('acceptScene')
   assert.match(await page.innerText('#line'),/失物招领/)
   await act('settings','header')
-  assert.equal(await page.inputValue('#voiceId'),'bailin')
+  assert.equal(await page.getAttribute('#voiceId','data-voice'),'bailin')
   await sound('tanyang')
   await act('notes','#inside')
   await page.fill('#memo','private-note-1')
@@ -111,7 +171,7 @@ export async function family({page,peer,act,close,viewport,snap,requests}) {
   assert(!JSON.stringify(requests.at(-1)).includes(original))
   await close()
   await act('settings','header')
-  assert.equal(await page.inputValue('#voiceId'),'bailin')
+  assert.equal(await page.getAttribute('#voiceId','data-voice'),'bailin')
   await act('notes','#inside')
   assert(!(await page.innerText('#inside')).includes('private-note-1'))
   await close()
@@ -136,14 +196,14 @@ export async function family({page,peer,act,close,viewport,snap,requests}) {
   assert.equal(await page.inputValue('#brief'),original)
   await close()
   await act('settings','header')
-  assert.equal(await page.inputValue('#voiceId'),'tanyang')
+  assert.equal(await page.getAttribute('#voiceId','data-voice'),'tanyang')
   await act('notes','#inside')
   assert((await page.innerText('#inside')).includes('private-note-1'))
   await close()
   await page.reload()
   await page.getByLabel('学习者 · Lin',{exact:true}).waitFor()
   await act('settings','header')
-  assert.equal(await page.inputValue('#voiceId'),'tanyang')
+  assert.equal(await page.getAttribute('#voiceId','data-voice'),'tanyang')
   await close()
   assert(!await page.locator('input[type=password],[data-act=guest]').count())
 
@@ -400,6 +460,17 @@ export async function restartFamily({dir,lock}) {
         return post(path,body,phase)
       },provider
     })
+    const preview=await invoke('/api/audition',{learnerSession:identity.token,voiceId:'echo',sdp:'offer'},{
+      audition:async({voiceId,sdp},key,signal,history,prior)=>{
+        assert.equal(key,'fake-mac-key')
+        assert.equal(voiceId,'echo')
+        assert.equal(sdp,'offer')
+        assert.equal(history,undefined)
+        assert.equal(prior,undefined)
+        return {sdp:'audio'}
+      }
+    })
+    assert.equal(preview.sdp,'audio')
     const first={...ctx,language:'日语',version:0,intent:'learn',auto:true,background:true,firstReview:true,
       operation:crypto.randomUUID(),messages:[{role:'user',voice:false,text:'我想听懂邻居的问候。'}]}
     const firstResult=await invoke('/api/plan',first,{plan:async()=>{

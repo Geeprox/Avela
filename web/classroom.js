@@ -4,6 +4,7 @@ import {createScenes,createPreparation} from './scenarios.js'
 import {ico} from './icons.js'
 import {Thread,restrictions,sampleWithGaps} from './thread.js'
 import {createVoice} from './voice.js'
+import {createVoicePicker} from './voice-picker.js'
 import {createTide} from './tide.js'
 import {createCoast} from './coast.js'
 import {introLine} from './journey.js'
@@ -52,7 +53,6 @@ const restored=await restoreLearner(api).catch(()=>{
   return null
 })
 session=restored?.token
-let voiceId=restored?.voiceId==='tanyang'?'tanyang':'bailin',savingVoice
 const person=restored && {id:restored.id,name:restored.name}
 const prefix=person?'avela.'+person.id+'.':'avela.setup.'
 function read(key, fallback) {
@@ -140,7 +140,13 @@ function notice(text) {
   $('toast').classList.add('show')
   popupTimer = setTimeout(() => $('toast').classList.remove('show'),3800)
 }
+const voicePicker=createVoicePicker({
+  initial:restored?.voiceId,api,dialog:$('sheet'),sheet,settings,inCall:()=>!!voice,ready,notice,
+  model:()=>account.models?.live
+})
 function sheet(title,content,panel='') {
+  voicePicker.stop()
+  $('sheet').querySelector('.voice-back')?.remove()
   currentPanel = panel
   $('sheet').dataset.panel = panel
   $('title').textContent = title
@@ -149,6 +155,7 @@ function sheet(title,content,panel='') {
   $('sheet').scrollTop = 0
 }
 function close() {
+  voicePicker.stop()
   currentPanel = ''
   $('sheet').close()
 }
@@ -672,31 +679,14 @@ function prepareHome() {
 }
 document.addEventListener('visibilitychange',prepareHome)
 
-async function chooseVoice(control) {
-  if(!person || savingVoice) return
-  control.disabled=true
-  savingVoice=api('learners/voice',{voiceId:control.value})
-  try {
-    voiceId=(await savingVoice).voiceId
-  } catch(err) {
-    const message='音色没保存。'+reason(err)
-    if(currentPanel==='settings' && $('local')) $('local').textContent=message
-    else notice(message)
-  } finally {
-    savingVoice=null
-    if($('voiceId')) {
-      $('voiceId').disabled=false
-      $('voiceId').value=voiceId
-    }
-  }
-}
 function settings() {
+  if (preview) $('sample').pause()
   const select=(id,label,values,value)=>'<label class="preference" for="'+id+'">'+label+'<select id="'+id+'">'+
     Object.entries(values).map(([k,v])=>'<option value="'+k+'" '+(value===k?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'
   const toggle=(id,label,checked)=>'<label class="preference private-option">'+label+'<input role="switch" id="'+id+'" type="checkbox" '+(checked?'checked':'')+'></label>'
   const connect=!ready() && account.mac && account.key==='missing' ? button('configure','填写 API Key','primary') : ''
   sheet('设置',connect+'<div class="preferences-list">'+
-    (person?select('voiceId',voice?'音色 · 下次通话':'音色',{bailin:'Bailin · 女声',tanyang:'Tanyang · 男声'},voiceId):'')+
+    (person?voicePicker.row():'')+
     select('pace','接话节奏',{low:'多等一会儿',medium:'自然接话',high:'尽早接话'},prefs.eagerness)+
     select('artwork','背景',Object.fromEntries(Object.entries(artwork).map(([k,item])=>[k,item.title])),prefs.scene)+
     toggle('materials','随堂材料',prefs.materials!==false)+toggle('autoArt','自动配图',prefs.autoArt!==false)+
@@ -704,7 +694,6 @@ function settings() {
     (person?button('notes','私人手记','row','book')+button('journal','教师记忆','row','spark'):'')+
     button('connectionSettings',ready()?'OpenAI 连接与隐私':'检查连接','row','tune')+
     '<p id="local" role="status"></p>','settings')
-  if(savingVoice && $('voiceId')) $('voiceId').disabled=true
 }
 function connectionSettings() {
   const status = {
@@ -910,7 +899,7 @@ function start(invitation) {
       sound()
     },
     exchange:async(sdp,signal) => {
-      if(savingVoice) await savingVoice.catch(()=>{})
+      const voiceId=await voicePicker.selected()
       return api('live',{...params,sdp,voiceId,...listenFirst && {listenFirst}},signal)
     },
     async lookup(query,signal) {
@@ -1052,6 +1041,7 @@ const actions = {
   free:goFree,
   stopComparison:()=>stopComparison(),
   retryOpening:()=>send(true),meetVoice:()=>enterClass(true),meetText:()=>enterClass(false),
+  ...voicePicker.actions,
   close, settings, talk:()=>talk(), start, write:toggleWriting, goal:chooseGoal,
   language:languages, notes:openNotes,
   film:()=>setSubtitles('film',true),
@@ -1187,7 +1177,6 @@ $('sheet').addEventListener('change',event => {
     renderBackdrop()
     sound()
   }
-  if (event.target.id==='voiceId') void chooseVoice(event.target)
   if (event.target.id === 'pace') {
     prefs.eagerness = event.target.value
     save('preferences',prefs)

@@ -38,6 +38,8 @@ export async function profiles({browser,dir,lock,preview}) {
   db.exec('CREATE TABLE learner(id TEXT PRIMARY KEY, identity TEXT NOT NULL UNIQUE, name TEXT NOT NULL, salt BLOB NOT NULL, verifier BLOB NOT NULL) STRICT')
   db.prepare("INSERT INTO learner VALUES(?, 'lin', 'Lin', randomblob(16), randomblob(32))").run(original)
   const old=db.prepare('SELECT * FROM learner').get()
+  db.exec("CREATE TABLE learner_voice(learner_id TEXT PRIMARY KEY REFERENCES learner(id) ON DELETE CASCADE, voice TEXT NOT NULL CHECK (voice IN ('bailin','tanyang'))) STRICT")
+  db.prepare("INSERT INTO learner_voice VALUES(?, 'tanyang')").run(original)
   db.close()
   const start=port=>launch({memoryFile:path.join(root,'unused.sqlite'),port,vault:{status:async()=>'env'}})
   let app=await start(0)
@@ -60,6 +62,12 @@ export async function profiles({browser,dir,lock,preview}) {
     await page.goto(app.url)
     await asLearner(page,'Lin')
     assert.equal(await id(page),original)
+    await page.click('header [data-act=settings]')
+    assert.equal(await page.getAttribute('#voiceId','data-voice'),'tanyang')
+    await page.click('#voiceId')
+    await page.click('[data-act=useVoice][data-value=marin]')
+    await page.locator('[data-value=marin][aria-pressed=true]').waitFor()
+    await page.keyboard.press('Escape')
     await page.click('[data-act=language]')
     await page.click('[data-value="日语"]')
     await page.locator('#studio[data-plan=loaded]').waitFor()
@@ -90,6 +98,9 @@ export async function profiles({browser,dir,lock,preview}) {
     assert.equal(await id(page),second)
     await asLearner(page,'Lin')
     assert.equal(await page.innerText('#language'),'日语')
+    await page.click('header [data-act=settings]')
+    assert.equal(await page.getAttribute('#voiceId','data-voice'),'marin')
+    await page.keyboard.press('Escape')
     assert(!sends.some(r=>Object.hasOwn(r,'password')))
     assert.equal(sends.filter(r=>r.mode==='create').length,1)
     assert(sends.some(r=>r.mode==='resume' && r.id===second))
@@ -99,7 +110,10 @@ export async function profiles({browser,dir,lock,preview}) {
     assert.equal(await id(page),null)
     assert(!await page.locator('[data-act=guest]').count())
     const check=new DatabaseSync(registry,{readOnly:true})
-    try {assert.deepEqual(check.prepare('SELECT * FROM learner WHERE id=?').get(original),old)}
+    try {
+      assert.deepEqual(check.prepare('SELECT * FROM learner WHERE id=?').get(original),old)
+      assert.equal(check.prepare('SELECT voice FROM learner_voice WHERE learner_id=?').get(original).voice,'tanyang')
+    }
     finally {check.close()}
     return {legacy:true,restart:true,parallel:true,lostProfile:true}
   } finally {
