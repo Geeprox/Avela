@@ -223,6 +223,23 @@ test('end releases both devices now, retains transport until the final receipt a
   assert.deepEqual(of('end')[0].usage, {seconds: 11})
 })
 
+test('an ICE disruption after hangup does not cut off a pending receipt on an open channel',async t=>{
+  const {voice,peer,mic,receive,of,sent,channel}=setup(t)
+  await voice.start()
+  receive({type:'session.started'})
+  voice.end()
+  peer.connectionState='disconnected'
+  peer.dispatchEvent(new Event('connectionstatechange'))
+  assert(mic.stopped)
+  assert.equal(channel.readyState,'open')
+  assert.equal(of('end').length,0)
+  receive({type:'session.closed',usage:{seconds:5}})
+  assert.equal(of('end').length,1)
+  assert.equal(of('end')[0].confirmed,true)
+  assert.equal(channel.readyState,'closed')
+  assert.deepEqual(sent,[{type:'session.close'}])
+})
+
 test('no receipt after timeout leaves final usage unconfirmed even when a late receipt arrives', async t => {
   t.mock.timers.enable({apis: ['setTimeout']})
   const {voice, channel, receive, of} = setup(t)

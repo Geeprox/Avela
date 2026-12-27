@@ -53,7 +53,7 @@ function fixture() {
     make:(note,signal)=>new Promise((resolve,reject)=>jobs.push({note,signal,resolve,reject})),
     render:state=>screen.push(state),guard:v=>guards.push(v),report:r=>reports.push(r),
     player(data,speed,events) {
-      const item={events,speed,plays:0,play(){this.plays++;events.playing()},pause(){},dispose(){this.disposed=true}}
+      const item={events,speed,plays:0,setSpeed(value){this.speed=value},play(){this.plays++;events.playing()},pause(){},dispose(){this.disposed=true}}
       players.push(item)
       return item
     }
@@ -129,6 +129,64 @@ test('T4 delayed decoding keeps play unavailable and cancellation disposes a lat
   assert.equal(disposed,2)
   assert.equal(states.at(-1),null)
 })
+test('T4 typing to Live preserves the draft, retunes locally and reports each outcome only once',async()=>{
+  const {room,jobs,players,reports}=fixture()
+  room.direct(clip,room.version())
+  const earlier=room.version()
+  jobs[0].resolve({data:'pcm'})
+  await flush()
+  room.handoff(true)
+  room.direct('discard',earlier)
+  assert.deepEqual(room.facts().reserveSound,clip)
+  const adjusted={...clip,speed:1.1}
+  room.direct(adjusted,room.version())
+  assert(room.offer(adjusted,true))
+  await flush()
+  assert.equal(jobs.length,1)
+  assert.equal(players.length,1)
+  assert.equal(players[0].speed,adjusted.speed)
+  assert.equal(room.facts().offeredSound.state,'unplayed')
+  await room.toggle()
+  room.pause()
+  assert.deepEqual(reports,[])
+  await room.toggle()
+  players[0].events.ended()
+  assert(!room.offer(adjusted,true))
+  await room.toggle()
+  room.pause()
+  await room.toggle()
+  players[0].events.ended()
+  assert.deepEqual(reports,[{...full,speed:1.1}])
+  assert.deepEqual(room.take(),{...full,speed:1.1,plays:2})
+  room.clear()
+})
+
+test('T8 a draft may change speed during decode, but cannot survive a change in permission',async()=>{
+  const ready=Promise.withResolvers()
+  const track={setSpeed(speed){this.speed=speed},dispose(){this.disposed=true}}
+  let decodes=0
+  const room=createListening({make:async()=>({data:'mp3'}),player:()=>{decodes++;return ready.promise},render(){}})
+  room.direct(clip,room.version())
+  await flush()
+  room.handoff(true)
+  room.offer({...clip,speed:0.75},true)
+  ready.resolve(track)
+  await flush()
+  assert.equal(track.speed,0.75)
+  assert.equal(decodes,1)
+  room.handoff(false)
+  assert(track.disposed)
+  assert.equal(room.take(),undefined)
+  assert.equal(room.facts().reserveSound,undefined)
+  const {room:pending,jobs,players}=fixture()
+  pending.direct(clip,pending.version())
+  pending.handoff(false)
+  assert(jobs[0].signal.aborted)
+  jobs[0].resolve({})
+  await flush()
+  assert.equal(players.length,0)
+})
+
 test('T4 repeated Live delegations cannot displace or restart an unanswered recording',async()=>{
   const {room,jobs,screen}=fixture()
   assert(room.offer(clip,true))
@@ -201,9 +259,14 @@ test('T10 the capability is opt-in, separate from personal recall and never an i
       {type:'message',role:'assistant',content:[{type:'output_text',text:'Ready?'}]}]})
   }})
   for(const extra of [{},{canOfferClip:true},{canOfferClip:true,intent:'free'},{canOfferClip:true,comparison:true}]) {
-    await client.live({...scope,...extra,sdp:'sdp-offer'},'fixture')
+    await client.live({...scope,...extra,offeredSound:full,sdp:'sdp-offer'},'fixture')
     await client.chat({...scope,...extra,messages:[{role:'user',text:'Sorry?',recording:full}]},'fixture')
     const [live,chat]=calls.slice(-2)
+    const content=live.session.input[0].content[0].text
+    const settings=JSON.parse(content.slice(content.indexOf('{')))
+    const expected=extra.canOfferClip && !extra.comparison && extra.intent!=='free'
+    assert.deepEqual(settings.offeredSound,expected?full:undefined)
+    assert(!live.session.instructions.includes(clip.line))
     for(const panel of [chat,live.session.delegation.responses])
       assert.equal(!!panel.tools?.some(t=>t.name==='offer_recording'),!!extra.canOfferClip && !extra.comparison && extra.intent!=='free')
     assert(!chat.instructions.includes(clip.line))

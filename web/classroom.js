@@ -671,7 +671,7 @@ const desk=createDesk({api,listening,current:()=>context(),receipt:teaching.rece
 })
 function classroomFacts(){
   if(mode!=='learn' || thread.limits().noAssessment) return {}
-  return {elapsedSeconds:desk.elapsed(),...canOfferClip() && {canOfferClip:true,reserveSound:listening.facts().reserveSound},
+  return {elapsedSeconds:desk.elapsed(),...canOfferClip() && {canOfferClip:true,...listening.facts()},
     ...prefs.materials!==false && {desk:desk.value()}}
 }
 const studio = createScenes({...teaching,prefs,resetDesk:desk.reset,apply(prepared){
@@ -844,6 +844,9 @@ function handleVoice(call,event) {
       !(event.start_ms<thread.fragments?.at(-1)?.start) ? listening.take() : undefined
     const update=thread.fragment(event,note)
     if (event.role==='user') respectLimits()
+    // Deliver skipped and interrupted playback with the actual response only.
+    if(note && ['partial','unplayed'].includes(note.state) && call.phase==='active' && canOfferClip())
+      call.session.inform({recording:note})
     if (update && call.phase==='active' && call.teaching && call.withHistory) call.session.observe(update)
     if (call.phase==='active') desk.consider()
     journal.invalidate(event.role === 'user')
@@ -915,8 +918,9 @@ function start(invitation) {
   writing = false
   subtitles=choice
   lastError = ''
-  listening.clear()
-  const params = {...context(),...classroomFacts(),canOfferClip:!byEar && canOfferClip()}
+  const canOffer=!byEar && canOfferClip()
+  listening.handoff(canOffer)
+  const params = {...context(),...classroomFacts(),canOfferClip:canOffer}
   practice.invalidate()
   journal.invalidate()
   thread.beginAudio(params.language)

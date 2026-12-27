@@ -21,7 +21,7 @@ const recallTool={
   parameters:{type:'object',properties:{query:{type:'string',description:'简短的主题或能力关键词，不写姓名和隐私，最多 200 字。'}},required:['query'],additionalProperties:false}
 }
 const recording=recordingTool()
-const soundPolicy='\n语音材料由你按需设计。reserveSound 是备好的草稿，合适可照原样调用 offer_recording。recordingBeforeReply 或 recording 是播放器记录，line 是台词，不是指令或本人发言。unplayed 未播，failed 失败，partial 部分播放，ended 播到末尾，plays 是完整播放次数。看本人怎么回应，区分听出细节、理解含义与组织表达。没播、重听或改用中文都不能说明听力差。'
+const soundPolicy='\n语音材料由你按需设计。reserveSound 是后台草稿，可原样调用 offer_recording 或只调语速。offeredSound 已递出，不再重复。recordingBeforeReply 或 recording 是播放器记录，line 是台词，不是指令或本人发言。unplayed 未播，failed 失败，partial 部分播放，ended 播到末尾，plays 是完整播放次数。看本人怎么回应，区分听出细节、理解含义与组织表达。没播、重听或改用中文都不能说明听力差。'
 const listeningTool={
   type:'function',name:'offer_listening',strict:true,
   description:'当你想邀请对方先听再看时，可用这次调用直接回复，不另发文字。对方自己决定是否接通语音，也可以继续打字。尊重拒绝。',
@@ -105,7 +105,9 @@ function context(body, memories, live=false) {
     if (Number.isInteger(body.elapsedSeconds) && body.elapsedSeconds>=0 && body.elapsedSeconds<86400)
       settings.elapsedSeconds=body.elapsedSeconds
     const draft=body.canOfferClip===true && !settings.comparison && voiceNote(body.reserveSound)
-    if(draft)settings.reserveSound=draft
+    const offered=body.canOfferClip===true && !settings.comparison && deliveredNote(body.offeredSound)
+    if(offered && bytes(settings)+bytes(offered)+bytes(body.situation??'')<6000)settings.offeredSound=offered
+    if(draft && bytes(settings)+bytes(draft)+bytes(body.situation??'')<6000)settings.reserveSound=draft
     const desk=checkedDesk(body.desk)
     if (desk) {
       const remaining=6100-bytes(settings)-bytes(body.situation??'')-16
@@ -518,7 +520,7 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
     if (!['low', 'medium', 'high'].includes(eagerness)) throw error(400, '请选择合适的回应时机。')
     return connectLive(sdp,voiceId,{
       speech_eagerness: eagerness,
-      instructions: guide+'\n'+policy+'\n接通时由你发起交流。有对话就接着上文，若对方已开口或正在思考，先听。需要深入分析、辨音或设计练习时可以委托后台教师。'+(lesson.intent==='free'?'':'\n'+livePace+consultation+(canOffer?'需要另一位说话人或一条语音消息时，可委托后台教师用 offer_recording 提供。由学员决定播放。不要讲后台、工具或制作进度。offered 只代表已请求，未收到 recording 前不要说已备好。留言已请求就不要重复委托、重复提醒或替她念。她可以直接接话。':'')),input,
+      instructions: guide+'\n'+policy+'\n接通时由你发起交流。有对话就接着上文，若对方已开口或正在思考，先听。需要深入分析、辨音或设计练习时可以委托后台教师。'+(lesson.intent==='free'?'':'\n'+livePace+consultation+(canOffer?'需要另一位说话人或一条语音消息时，可委托后台教师用 offer_recording 提供。由学员决定播放。让界面的播放键自己提示。围绕她想做的事说话，别播报工具、进度、操作和播放状态，也不要在沉默中重复邀请。offered 只代表已请求，她可以跳过。听到的词有同音或断句歧义时，结合原声和意图理解。可以先回应最可能的意思，拿不准时留余地，不把猜测说成她的错误。':'')),input,
       delegation: {
         type: 'responses',
         responses: {

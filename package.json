@@ -1,6 +1,6 @@
 {
   "name": "avela",
-  "version": "0.31.0",
+  "version": "0.31.1",
   "private": true,
   "description": "A multilingual personal language teacher with a live voice classroom",
   "type": "module",

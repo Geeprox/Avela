@@ -35,7 +35,14 @@ export function createListening({make,render,report,guard,player=audioPlayer}) {
   function update(t,notify=false) {
     if(!t || t!==current)return
     render({speaker:t.note.speaker,playing:t.playing,pending:!t.audio && !t.failed,failed:t.failed,played:t.plays>0})
-    if(notify)report?.(receipt(t))
+    // File arrival and player repaints must not prompt another Live turn.
+    if(notify) {
+      const note=receipt(t)
+      if(t.reported!==note.state) {
+        t.reported=note.state
+        report?.(note)
+      }
+    }
   }
   function release(t) {
     if(!t)return
@@ -71,24 +78,30 @@ export function createListening({make,render,report,guard,player=audioPlayer}) {
       })
       if(signal.aborted){track.dispose();return}
       t.audio=track
+      track.setSpeed?.(t.note.speed)
       cached={line:note.line,voice:note.voice,data}
-      update(t,true)
+      update(t)
     }).catch(()=>failed(t))
     return t
+  }
+  function retune(t,note) {
+    if(!t || t.failed || !matches(t.note,note))return false
+    t.note=note
+    t.audio?.setSpeed?.(note.speed)
+    return true
   }
   function offer(value,fromLive=false) {
     const note=voiceNote(value)
     if(!note || current?.playing)return false
     // A second delegation must not cancel a take the learner has not answered yet.
-    if(fromLive && current)return same(current,note) && !current.failed
+    if(fromLive && current)return same(current,note) && !current.failed && !current.started
     if(same(current,note) && !current.failed)return true
     release(current)
-    if(reserve && !reserve.audio && matches(reserve.note,note))reserve.note=note
-    current=same(reserve,note) && !reserve.failed?reserve:prepare(note)
+    current=retune(reserve,note)?reserve:prepare(note)
     if(current!==reserve)release(reserve)
     reserve=undefined
     revision++
-    update(current,!!current.audio)
+    update(current)
     return true
   }
   function direct(sound,at) {
@@ -99,8 +112,10 @@ export function createListening({make,render,report,guard,player=audioPlayer}) {
     }
     const note=voiceNote(sound)
     if(sound!=='discard' && (!note || same(current,note) || same(reserve,note)))return
-    release(reserve)
-    reserve=note?prepare(note):undefined
+    if(!note || !retune(reserve,note)) {
+      release(reserve)
+      reserve=note?prepare(note):undefined
+    }
     revision++
   }
   function pause() {
@@ -108,7 +123,7 @@ export function createListening({make,render,report,guard,player=audioPlayer}) {
     current.playing=false
     current.audio.pause()
     guard?.(false)
-    update(current,true)
+    update(current)
   }
   async function toggle() {
     const t=current
@@ -121,6 +136,12 @@ export function createListening({make,render,report,guard,player=audioPlayer}) {
     try {await t.audio.play()} catch {
       if(current===t && t.playing)failed(t)
     }
+  }
+  function handoff(enabled) {
+    if(!enabled)return clear()
+    // Same encounter, same permissions. Don't throw away an in-flight draft.
+    pause()
+    revision++
   }
   function take() {
     const earlier=previous
@@ -146,7 +167,7 @@ export function createListening({make,render,report,guard,player=audioPlayer}) {
     reserve=undefined
     revision++
   }
-  return {offer,direct,take,pause,toggle,clear,repoint,version:()=>revision,
+  return {offer,direct,take,pause,toggle,clear,repoint,handoff,version:()=>revision,
     facts:()=>({reserveSound:reserve?.failed?undefined:reserve?.note,offeredSound:current && receipt(current)})}
 }
 
@@ -171,7 +192,8 @@ async function audioPlayer(data,speed,events) {
   el.defaultPlaybackRate=speed
   el.src=url
   el.playbackRate=speed
-  return {play:()=>el.play(),pause:()=>el.pause(),dispose(){
+  return {play:()=>el.play(),pause:()=>el.pause(),
+    setSpeed:value=>{el.defaultPlaybackRate=value;el.playbackRate=value},dispose(){
     el.onplaying=el.onended=el.onpause=el.onerror=null
     el.pause()
     el.removeAttribute('src')

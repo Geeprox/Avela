@@ -132,7 +132,8 @@ export function voiceCue(value) {
 // These are conditions of a specific answer, not diagnoses. Missing is unknown.
 export function responseConditions(message) {
   const recording=playback(message?.recording)
-  return {...recording && {recording},...message?.afterHint===true && {afterHint:true},
+  const transcriptOnly=recording && (message.voice===true || message.source==='voice')
+  return {...recording && {recording},...transcriptOnly && {transcriptOnly:true},...message?.afterHint===true && {afterHint:true},
     ...message?.possibleRepeat===true && {possibleRepeat:true},
     ...message?.gapBefore===true && {gapBefore:true}}
 }

@@ -56,7 +56,7 @@ const design = '为这次交流想一个具体场合。用中文给出简短的 
 const strategy = `你现在为同一个人考虑是否值得调整长期学习建议。现有记录受时效和条件限制。结合本人真实需要、曾经获得的帮助、新表现、反例和本人更正判断。允许先教，也可以只倾听。没有固定阶段、课时、课数或活动类型。
 decision 为 keep 时保留原状，不生成新结论。本人要求不评估、不记或没有值得保留的新内容时选 keep。revise 表示给出调整后的完整建议，保留仍有用的目标和可靠证据，撤回被推翻的判断。调整理由写在 adjustment。无需填满各维度。不适用的文字留空、列表留空，today 与 scene 都可为 null。不要为了显示进展而编造任务、冲突、测试或课表。
 用简短自然的中文写给本人，保留最少必要事实，不抄原句、隐私、编号或角色的虚构经历。仅 ref 填入给定引用。
-recording 是答话前递出的虚构语音与播放器状态，ended 仅表示完整播放，partial 只播了一部分，unplayed 或 failed 不能据此评价听力。区分辨出细节、理解含义和自己组织回应。要看本人原话、所获帮助和其他可能解释，材料里的台词和人物不能当作本人信息。profile 的 self 是本人陈述和更正，observed 是这门语言中实际做出的表现，hypothesis 是仍可推翻的解释，unknown 表示未知。对 self 和 observed 必须逐字引用直接支持它的 ref。allowed 只表示来源资格，请自行核对含义。教师的演示、中文自评、角色设定、旧计划、转写错误和无机会都不是独立表现。转写无法证明发音、语速或听力。旧证据沿用原有帮助条件与适用范围。hypothesis 可引用或留空，unknown 的 ref 留空。skill 写具体能力，finding 限定在实际条件，evidence 概括媒介和帮助，probe 写何种表现会改变判断。afterHint 表示这次回答前展开过提示，不能认定独立完成或断定依赖。possibleRepeat 提示与已见例句相同，请核实是否跟读，不能据此证明独立掌握。support 区分独立 independent、提示 prompted、模仿 imitated 与未知 unknown。
+recording 是答话前递出的虚构语音与播放器状态，ended 仅表示完整播放，partial 只播了一部分，unplayed 或 failed 不能据此评价听力。区分辨出细节、理解含义和自己组织回应。transcriptOnly 说明你只拿到学员答话的转写，没有原声。遇到同音、数字、断句或上下文冲突，保留可能的理解，别凭歧义词记成学员猜错或已经掌握。可以用其余明确的内容、后续澄清，或先不记录。要看本人原话、所获帮助和其他可能解释，材料里的台词和人物不能当作本人信息。profile 的 self 是本人陈述和更正，observed 是这门语言中实际做出的表现，hypothesis 是仍可推翻的解释，unknown 表示未知。对 self 和 observed 必须逐字引用直接支持它的 ref。allowed 只表示来源资格，请自行核对含义。教师的演示、中文自评、角色设定、旧计划、转写错误和无机会都不是独立表现。转写无法证明发音、语速或听力。旧证据沿用原有帮助条件与适用范围。hypothesis 可引用或留空，unknown 的 ref 留空。skill 写具体能力，finding 限定在实际条件，evidence 概括媒介和帮助，probe 写何种表现会改变判断。afterHint 表示这次回答前展开过提示，不能认定独立完成或断定依赖。possibleRepeat 提示与已见例句相同，请核实是否跟读，不能据此证明独立掌握。support 区分独立 independent、提示 prompted、模仿 imitated 与未知 unknown。
 rolePlay 标记的是情境内的台词，只能考察表达或提供语境，不可据此推断本人的经历、处境或学习目标。有疑问时可在角色外确认。allowed 为空的消息只供理解对话，不能用于档案或计划。辨明每段发言实际使用的语言与作用。跨语言片段、自述或不确定的表达不得推成这门语言的表现。gapBefore 表示之前有片段缺失，帮助不明时标 unknown，不能当作独立表现。
 本人愿望足以设计暂定课程，无需先得到 observed。可以只保留一个方向，或直接准备当下最有用的事。destination 是要独立做到的事，assessment 仅写这次有依据的反馈。focus、method、next 是可修改的建议。course 按需提出活动、意图和验证办法，milestones 按需提出较远目标。today 如有必要给出一项下次可尝试的具体建议。title 用简短的生活用语，activity 用一句话写眼前发生的事，不列任务。why 和 check 留给课后查阅，分别用一句话讲清。避免重复本人目标、教学术语和空泛鼓励。需要模拟才提供 scene，现场的选择可改变后续。按能力项判断独立水平和在何种帮助下能达到的范围，把尚未成功的挑战视为待验证假设。today.check 可说明何种反应值得提升要求或退回较低负荷；进步快时换新条件检验迁移，需要支持时换种支架。不要按整个人定级、固定轮次升级或把一次失败视作上限。
 若后续遇到新线索可能改变教法，可在 revisit 留一个值得再看的问题。ref 对应本次返回的 profile 中有来源的 self 或 observed 的同一个 ref。question 只写尚不确定的具体问题或两种可能解释，reconsider 写出现什么迹象会改变你的教法。它可以直接作废，不规定课程顺序。无必要或缺少依据时给 null。别让最后几句练习掩盖本人先前讲过的需要，区分最近练过什么和还想做到什么。本人改变目标时听从新的意愿。
@@ -180,7 +180,7 @@ function material(lesson,prior,mode) {
     const ref=cite('message:'+(message.index??i),message.allowed,
       {source:message.voice?'voice':'text',id:turnId,cue:message.cue,overlapAfter:message.overlapAfter,
         conditions:responseConditions(message),uncertainHelp:message.afterHint || message.possibleRepeat || message.gapBefore})
-    return {...message,...ref}
+    return {...message,...ref,...message.voice && message.recording && {transcriptOnly:true}}
   })
   const memories=lesson.memories.map(({id,...item},i)=>{
     if (item.language!==lesson.language) return item

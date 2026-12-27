@@ -382,6 +382,9 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels,offerRec
       deadline = setTimeout(() => finish(answered ? mediaFailed : '语音连接超时，请检查网络后重试。'), 35_000)
       peer = new RTCPeerConnection()
       peer.addEventListener('connectionstatechange', () => {
+        // Media has already stopped on hangup. A transient ICE outage can
+        // recover before the existing close deadline on the open data channel.
+        if (state==='closing' && peer.connectionState==='disconnected' && channel?.readyState==='open') return
         if (['disconnected', 'failed', 'closed'].includes(peer.connectionState)) disconnected()
       })
       peer.addEventListener('track', ({track, streams}) => {

@@ -9,7 +9,7 @@ const fields={
 export function recordingTool(live=false) {
   const properties=live ? fields : {text:{type:'string',description:'直接给本人的简短邀请，即使不播放也能接着聊。不提前说出要听的内容。'},...fields}
   return {type:'function',name:'offer_recording',strict:true,
-    description:'当另一位说话人的声音能帮到眼前的交流时，可提供一条虚构的、可以重听的语音。基于已指认的物件、改口和约定设计信息与语气。换声、变速或带来新信息由你决定。不传个人隐私，不用真人声线。只表示递出了材料，不证明播放或听懂。'+(live?'已递出时不重复生成或催促，等实际播放消息。':'调用即回复，不另发文字。'),
+    description:'当另一位说话人的声音能帮到眼前的交流时，可提供一条虚构的、可以重听的语音。基于已指认的物件、改口和约定设计信息与语气。换声、变速或带来新信息由你决定。不传个人隐私，不用真人声线。界面负责播放提示，调用不证明播放或听懂。优先用符合当下用途的短句。'+(live?'接单后向老师简短交代内容，不要再建议她提醒点击或重听。':'调用即回复，不另发文字。'),
     parameters:{type:'object',properties,required:Object.keys(properties),additionalProperties:false}}
 }
 

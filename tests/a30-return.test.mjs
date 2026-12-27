@@ -47,6 +47,20 @@ test('T6/T7 相同回答不同帮助，不能由教师猜测替代真实提示�
   assert.throws(()=>attempt({afterHint:true},'independent'),{status:502})
 })
 
+test('T6/T7 备课能分清语音转写与打字，只保留播放条件',t=>{
+  const recording={voice:'ash',speed:1,plays:1,state:'ended'}
+  for(const voice of [true,false]) {
+    const {read,save}=classOf(t)
+    const {plan}=attempt({voice,transcriptOnly:!voice,recording:{...recording,speaker:'host',line:'Private fictional line.'}})
+    save(plan)
+    const prepared=scenario(read())
+    const {provenance}=prepared.revisit.basis
+    assert.equal(provenance.transcriptOnly,voice?true:undefined)
+    assert.deepEqual(provenance.recording,recording)
+    assert(!JSON.stringify(prepared).includes('Private fictional line.'))
+  }
+})
+
 test('T7/T8 历史中的条件可在备课和查阅时找到，更正后不再带出旧解释',t=>{
   const {db,save,read}=classOf(t)
   const {plan,turnId}=attempt({afterHint:true})
