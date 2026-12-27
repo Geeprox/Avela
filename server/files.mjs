@@ -7,6 +7,7 @@ const spawnWorker=()=>new Worker(new URL('./file-worker.mjs',import.meta.url),{e
 
 export function createFiles({spawn=spawnWorker}={}) {
   const workers=new Set()
+  const capacity=2
   const queue=[]
   let shutdown
 
@@ -73,7 +74,7 @@ export function createFiles({spawn=spawnWorker}={}) {
     while (!shutdown && queue.length) {
       const all=[...workers]
       const slot=all.find(s=>!s.file && !s.failed)
-      if (!slot && all.length>=2) return
+      if (!slot && all.length>=capacity) return
       const index=queue.findIndex(q=>!all.some(s=>s.file===q.file))
       if (index<0) return
       const [request]=queue.splice(index,1)
@@ -98,5 +99,13 @@ export function createFiles({spawn=spawnWorker}={}) {
     }))
     return shutdown
   }
-  return {open,close}
+  // Import SQLite and the lesson modules before the first overlapping request.
+  // Each worker still opens a library only inside a single file reservation.
+  function warm() {
+    while (!shutdown && workers.size<capacity) {
+      try {start()}
+      catch {break} // Resource pressure: a later request can start on demand.
+    }
+  }
+  return {open,close,warm}
 }

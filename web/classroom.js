@@ -389,10 +389,16 @@ function renderContent(forceBottom=true) {
   const withoutSpeech=!captions && (!!voice || items.some(item=>item.voice))
   const invitation = (!latest || thread.startingRolePlay && !transcriptMode) && !voice && !preview
   const hide=!invitation && !preview && withoutSpeech && (!!voice || latest?.voice)
-  const exchange=voice?.phase==='active' && voice.teaching && !transcriptMode && captions ? thread.spokenReply() : undefined
-  const lead=exchange?.lead || ''
+  const showReply=voice?.phase==='active' && voice.teaching && !transcriptMode && captions
+  const exchange=showReply && thread.spokenReply()
+  const interrupted=showReply && thread.interruptedReply()
+  const lead=interrupted || exchange?.lead || ''
   const words=exchange?.reply || latest?.text || ''
-  if ($('lead').textContent!==lead) $('lead').textContent=lead
+  const quote=$('lead')
+  quote.classList.toggle('mine',!!interrupted)
+  const author=interrupted?'我':'Elena'
+  if (quote.getAttribute('aria-label')!==author) quote.setAttribute('aria-label',author)
+  if (quote.textContent!==lead) quote.textContent=lead
   const past = transcriptMode ? transcript(items.slice(0,-1).filter(item=>captions || !item.voice)) : ''
   if (past !== renderedPast) {
     $('history').innerHTML = past

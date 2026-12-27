@@ -13,6 +13,31 @@ const language='英语'
 const add=text=>({revision:0,changes:[{op:'add',item:{language,kind:'goal',text}}]})
 const unavailable={status:503}
 
+test('启动时只预备线程，不打开档案。第二位学员无需临时加载新线程',async t=>{
+  const workers=[],operations=[]
+  const pool=createFiles({spawn(){
+    const w=memoryWorker()
+    workers.push(w)
+    const send=w.postMessage.bind(w)
+    w.postMessage=req=>{operations.push(req.op);send(req)}
+    return w
+  }})
+  t.after(()=>pool.close())
+  pool.warm()
+  pool.warm()
+  assert.equal(workers.length,2)
+  assert.deepEqual(operations,[])
+  const a=await pool.open('/one')
+  const b=await pool.open('/two')
+  await a.commit(add('第一位'))
+  assert.deepEqual(await b.read(),{revision:0,items:[]})
+  assert.equal(workers.length,2)
+  await pool.close()
+  pool.warm()
+  assert.equal(workers.length,2)
+  assert(workers.every(w=>w.threadId===-1))
+})
+
 test('同一档案按序，不同档案可先读完，关闭前后的访问权相互隔离',{timeout:10000},async t=>{
   const workers=[]
   const files=createFiles({spawn(){

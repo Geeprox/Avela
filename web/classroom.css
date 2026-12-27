@@ -50,6 +50,10 @@ nav button[aria-pressed=true] { background:#f8f4e9; color:#1b221f; box-shadow:0 
   font:400 1.62em/1 var(--serif); color:#ffda97c9;
 }
 #lead:dir(rtl):before { content:"”" }
+#lead.mine:before {
+  content:"我"; top:.56em; inset-inline-end:calc(100% + .75em);
+  font:500 .52em/1.2 system-ui,sans-serif; letter-spacing:.04em;
+}
 #studio:not(.quiet) #lead:not(:empty) { animation:handoff .4s cubic-bezier(.2,.65,.2,1) }
 @keyframes handoff { from { opacity:.55; transform:translateY(8px) } }
 @media(max-width:620px) {

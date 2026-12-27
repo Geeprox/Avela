@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {launch} from '../server/app.mjs'
 
-export async function liveTurn({page,peer,provider,preview}) {
+export async function liveTurn({page,peer,provider,preview,replyPreview}) {
   const app=await launch({memoryFile:':memory:',provider,vault:{status:async()=>'keychain',get:async()=>'fixture'}})
   const act=name=>page.locator('[data-act="'+name+'"]:visible').first().click()
   const line=text=>page.waitForFunction(t=>document.querySelector('#line').textContent===t,text)
@@ -75,9 +75,26 @@ export async function liveTurn({page,peer,provider,preview}) {
     await send('output',next,11000,13300)
     await line(next)
     assert.equal(await lead.count(),0)
-    await send('input','Wait.',12600,13800)
-    await line('Wait.')
+    const correction='Wait, I meant the blue one.'
+    await send('input',correction,12600,14800)
+    await line(correction)
     assert(await page.getByText(next,{exact:true}).isVisible())
+    const clarified='Oh, that one’s on my sister’s windowsill.'
+    await send('output',clarified,14500,16600)
+    await line(clarified)
+    const reply=page.locator('#lead[aria-label="我"]')
+    assert.equal(await reply.textContent(),correction)
+    assert(await reply.isVisible())
+    assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+    await act('captions')
+    assert(!(await page.locator('body').ariaSnapshot()).includes(correction))
+    await act('captions')
+    assert(await reply.isVisible())
+    await page.setViewportSize({width:1440,height:900})
+    if (replyPreview) await page.screenshot({path:replyPreview,quality:94,animations:'disabled'})
+    await send('input','Does she like it?',16900,18700)
+    await line('Does she like it?')
+    assert.equal(await page.locator('#lead[aria-label="Elena"]').textContent(),clarified)
     await page.click('#talk')
     assert.equal(await page.evaluate(()=>window.input.enabled),false)
     await page.click('#finish')

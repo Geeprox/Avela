@@ -29,7 +29,7 @@ const hintTool={
     hint:{type:'string',description:'与这处短语相关的一点帮助，别替对方回答。单行纯文字，最多 120 字。'}
   },required:['text','anchor','hint'],additionalProperties:false}
 }
-const livePace=`把话交给对方时，给他真正的安静。听意思、语调和气口，半句话中的停顿、拉长的音、改口都可能还是他的发言。不要抢着表扬开头、接完句子或插入应声。他说想一想时就让他想，哪怕一句鼓励也可能打断他。他插话时停下来，听完新的意思，放下原来想说的后半句。
+const livePace=`等对方把意思说完，尤其是正在确认一件事、找词或改口时。一个开头可能接出相反的意思。没听到他究竟在问什么之前，先听，别猜着说对。不用填满停顿、表扬开头或接完句子。对方要自己想时留给他安静。两个人说到一起，先给他让话，听新意思。若你刚才听错或抢答，放下自己原来的答案，回应他补上的话。仍有歧义可以只问没听清的那一点。
 他在等你时，主动带他走进眼下这件事。可以自己先分享一点值得回应的细节，让他有话可说。不要先介绍练习步骤。有人只想讲自己的事，有人正需要听你示范，结合当时的上下文来判断。`
 const supportVoice='你在后台支持正在说话的老师。教学判断只针对本次委托，简洁地给出现场用得上的判断、可能的反例或适合本人的帮助。区分自述、实际表现和假设。音频可能不完整，辨音时只根据实际听见的部分，别把延迟、重叠或识别问题归因于学员。尊重本人更正、暂停和退出，角色经历不当作本人经历，资料不足时保留未知。'
 
@@ -110,6 +110,7 @@ function context(body, memories, live=false) {
     }
     return { index, role:message.role, text:message.text, voice:message.voice, rolePlay:rolePlay(message.rolePlay),
       ...cue && {cue},
+      ...learner && message.voice && message.overlapAfter===true && !message.contextOnly && {overlapAfter:true},
       ...learner && message.afterHint && {afterHint:true},
       ...message.gapBefore===true && {gapBefore:true},
       ...message.contextOnly===true && {contextOnly:true},
@@ -135,16 +136,17 @@ function turn({role,text,gapBefore},omitted=false) {
 }
 
 function sources(messages) {
-  const typed=[],transcribed=[],plays={},cues={}
+  const typed=[],transcribed=[],plays={},cues={},overlapAfter=[]
   for (const [i,m] of messages.entries()) {
     if (m.voice===true) transcribed.push(i+1)
+    if (m.overlapAfter) overlapAfter.push(i+1)
     if (m.voice===false) typed.push(i+1)
     if (m.rolePlay) (plays[m.rolePlay]??=[]).push(i+1)
     if (m.cue && followsVoice(m,messages[i-1])) cues[i+1]=m.cue
   }
   if (!typed.length && !transcribed.length && !Object.keys(plays).length) return ''
   return '\n课堂资料之后的发言从 1 开始编号。typed 为文字，transcribed 为语音转写，未标记的来源未知。转写不能证明原声播放、字幕可见或对方听清。plays 按情境编号列出当时的发言。与当前 rolePlay 不同的情境已经退出，仍可接着讨论原话。尊重最新意愿，台词不代表本人经历。\n'+
-    JSON.stringify({typed,transcribed,plays,...Object.keys(cues).length && {cues}})
+    JSON.stringify({typed,transcribed,plays,...Object.keys(cues).length && {cues},...overlapAfter.length && {overlapAfter}})
 }
 
 function tailWithinJsonBytes(text,budget) {
@@ -268,13 +270,13 @@ function teachingInput({messages, memories, ...settings}, live = false, prior) {
   }
   const patterns=new Set(),cited=new Set()
   const factKey=item=>JSON.stringify([item.basis??'observed',item.skill,item.finding,item.evidence,item.support,
-    item.help,item.context,item.reliability,item.provenance?.source,item.provenance?.at,item.provenance?.cue])
+    item.help,item.context,item.reliability,item.provenance?.source,item.provenance?.at,item.provenance?.cue,item.provenance?.overlapAfter])
   function append(key,item) {
     const rows=settings.longTerm?.[key] || []
     if (!item || item===settings.longTerm?.correction || rows.includes(item)) return
     if (item.basis && cited.has(factKey(item))) return
     if (key==='history' && item.basis==='observed') {
-      const pattern=JSON.stringify([item.skill,item.finding,item.support,item.help,item.reliability,item.provenance?.source,item.provenance?.cue])
+      const pattern=JSON.stringify([item.skill,item.finding,item.support,item.help,item.reliability,item.provenance?.source,item.provenance?.cue,item.provenance?.overlapAfter])
       if (patterns.has(pattern)) return
       patterns.add(pattern)
     }
@@ -302,7 +304,7 @@ function teachingInput({messages, memories, ...settings}, live = false, prior) {
     for (const insight of advice.insights||[]) {
       if (insight.counterexamples.length && append('insights',insight)) break
     }
-    if (!settings.longTerm?.insights || advice.connections?.[0]?.sameLesson) includeConnection()
+    if (!settings.longTerm?.insights || advice.connections?.[0]?.sameLesson || advice.connections?.[0]?.candidate) includeConnection()
     for (const basis of ['self','observed']) {
       for (const {key,item,at} of facts) {
         if (item.basis===basis && Number.isFinite(at) && item.provenance.origin!=='correction' && append(key,item)) break

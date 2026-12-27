@@ -1,4 +1,4 @@
-import {observedCue,revisitBasis} from './evidence.js'
+import {observedCue,observedOverlapAfter,revisitBasis} from './evidence.js'
 
 const sources = {
   observed:'课堂表现',
@@ -108,7 +108,8 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
     const actions=reading || !source?.id ? '' : journalSource(source) ?
       button('journal','管理教师记忆','j-switch','book') :
       button('editEvidence','更正','j-switch','edit',source.id)+button('retract','撤回依据','j-switch','',source.id)
-    return detail('情境',item.context)+detail('接话前',before)+detail('依据',item.evidence)+detail('帮助',item.help)+
+    const timing=observedOverlapAfter(item)?'说话时，老师的转写也开始了':''
+    return detail('情境',item.context)+detail('接话前',before)+detail('作答时',timing)+detail('依据',item.evidence)+detail('帮助',item.help)+
       detail('限制',item.reliability)+detail('再试试',item.probe)+
       (actions?'<div class="j-edit">'+actions+'</div>':'')
   }

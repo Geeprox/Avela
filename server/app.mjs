@@ -415,6 +415,7 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
     server.once('error',reject)
     server.listen(port, edge?.bind ?? '127.0.0.1', resolve)
   })
+  files?.warm()
   const origin = 'http://127.0.0.1:' + server.address().port
   return {server, origin, url:origin + '/#' + ticket, drained}
 }

@@ -83,8 +83,8 @@ test('T10 窗口外的两次表现完整回到教师输入，备课可引用，�
   const projected=guidance(record)?.connections?.[0]
   assert(projected)
   for(const side of ['before','after']) {
-    const {skill,finding,support,context,help,reliability,provenance:{source,at}}=pair[side]
-    assert.deepEqual(projected[side],{skill,finding,support,context,help,reliability,provenance:{source,at}})
+    const {skill,finding,evidence,support,context,help,reliability,provenance:{source,at}}=pair[side]
+    assert.deepEqual(projected[side],{skill,finding,evidence,support,context,help,reliability,provenance:{source,at}})
   }
   const {data,read}=prepare(record)
   assert.deepEqual(data.previous.connections,[projected])

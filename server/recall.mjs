@@ -83,7 +83,7 @@ export function lessonRecord(memories,language,{messages,goal,query,intent}) {
   const terms=[query,last,goal,record.plan?.destination,record.plan?.focus,record.brief].filter(x=>typeof x==='string').join(' ').slice(0,1500)
   const selection=memories.history(record.language,{query:terms,limit:24})
   if (selection.version!==record.version) throw Object.assign(new Error('计划已变化，请重新打开。'),{status:409})
-  const suggested=selection.related || (!record.connections?.length && selection.candidate)
+  const suggested=selection.related || selection.candidate
   const current=new Set(record.plan?.profile?.map(item=>item.provenance?.id))
   const result={...record,history:selection.items.filter(item=>!current.has(item.provenance.id))}
   if (suggested) {

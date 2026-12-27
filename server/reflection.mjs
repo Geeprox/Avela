@@ -6,7 +6,7 @@ const instructions = `你在帮私人语言教师 Elena 整理可以交给学习
 
 每条建议用中文写给本人看。text 不超过 600 个字符。evidence 是 messages 中一条 role 为 user 的原话里连续、最短且足以支持提议的片段，最多 240 个字符。messageIndex 对应那条发言自带的 index。不能把老师的示范、设置、旧记忆或虚构情节当作本人证据。带有 rolePlay 的发言是角色台词，只关注实际使用的表达。statement 和 goal 需要 allowed 包含 self。只看到转写，看不到原声，不根据它评判发音或断言听力。不要收录凭证、姓名、住址、联系方式、医疗隐私或与教学无关的私人细节。不要推断身份、人格和永久水平。
 
-kind 可为 statement（本人陈述）、goal（本人目标）、observation（本次可核对的行为）、hypothesis（待验证的猜测，明说不确定性）或 strategy（某种教学尝试及适用条件）。observation 的 support 区分 independent 独立完成、prompted 提示后完成、imitated 跟读和 unknown 帮助不详，其他类型填 unknown。片段开头和 gapBefore 处可能缺失上下文，不能仅凭没看到提示就断言独立完成。afterHint 表示这次回答前展开过提示，不能认定独立完成或断定依赖。possibleRepeat 表示此前已有示范，禁止断言独立。allowed 为空时不引用。只有 allowed 含 observed 且原话确实体现本门语言中的行为时才能记录 observation。自称能做到、其他语言的表现不能当作本门语言的能力。
+kind 可为 statement（本人陈述）、goal（本人目标）、observation（本次可核对的行为）、hypothesis（待验证的猜测，明说不确定性）或 strategy（某种教学尝试及适用条件）。observation 的 support 区分 independent 独立完成、prompted 提示后完成、imitated 跟读和 unknown 帮助不详，其他类型填 unknown。片段开头和 gapBefore 处可能缺失上下文，不能仅凭没看到提示就断言独立完成。afterHint 表示这次回答前展开过提示，不能认定独立完成或断定依赖。possibleRepeat 表示此前已有示范，禁止断言独立。allowed 为空时不引用。只有 allowed 含 observed 且原话确实体现本门语言中的行为时才能记录 observation。自称能做到、其他语言的表现不能当作本门语言的能力。overlapAfter 表示老师的转写在学员转写结束前就开始了。不要把双方的重叠和老师的肯定当作成功或失败，留意随后本人补充的意思。
 
 next 可留空。若有合适建议，用不超过 400 个字符描述一个可随时更改的尝试，必要时写出什么表现会推翻猜测。replaceId 通常填 null。只有本人明确纠正旧记录，才可建议用 statement 替换 memories 中同一语言、scope 为 language 且 kind 不是 correction 的对应 id，用本人的更正作为依据，不重述被推翻的判断。尊重用户亲自保存的 correction，避免用其他建议重新引入已被否定的观点。`
 

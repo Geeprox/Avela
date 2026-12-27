@@ -115,6 +115,7 @@ export class Thread {
   #owners = new WeakMap()
   #presentation = new WeakMap()
   #cues = new WeakMap()
+  #overlapAfter = new WeakSet()
 
   limits() {
     // A cancelled send can return the text to the draft. Keep its veto.
@@ -143,6 +144,13 @@ export class Thread {
       if (item.text.trim()) parts.push(item.text.trim())
     }
     if (parts.length) return {lead,reply:parts.reverse().join('\n')}
+  }
+
+  interruptedReply() {
+    const reply=this.entries.at(-2),latest=this.entries.at(-1)
+    if (this.fragments?.length && this.entries.length>=this.boundary+2 &&
+        latest.voice && latest.role==='assistant' && latest.rolePlay===this.rolePlay &&
+        reply.rolePlay===this.rolePlay && this.#overlapAfter.has(reply)) return reply.text.trim()
   }
 
   present(observation) {
@@ -241,6 +249,17 @@ export class Thread {
       } else {
         this.entries.push({role:item.role, text:item.delta, start:item.start, end:item.end, voice:true, language:this.spokenLanguage,
           ...item.rolePlay && {rolePlay:item.rolePlay}})
+        if (item.role==='assistant' && item.timed && !item.late && last?.role==='user' &&
+            last.rolePlay===item.rolePlay && hasWords.test(item.delta) && hasWords.test(last.text)) {
+          // Only intersect actual fragments. A gap inside a subtitle is not speech.
+          for (let j=i-1;j>=0 && this.#owners.get(this.fragments[j])===last;j--) {
+            const piece=this.fragments[j]
+            if (piece.timed && !piece.late && piece.end>item.start && piece.start<item.end && hasWords.test(piece.delta)) {
+              this.#overlapAfter.add(last)
+              break
+            }
+          }
+        }
         if (item.role==='user' && i>0 && this.fragments[i-1].role==='assistant') {
           const cue=this.#cueBefore(i,last)
           if (cue) this.#cues.set(this.entries.at(-1),cue)
@@ -312,6 +331,8 @@ export class Thread {
           }
         }
         const cue=this.#cues.get(entry)
+        if (eligibleLesson && intent==='learn' && language===entry.language && !contextOnly &&
+            this.#overlapAfter.has(entry)) message.overlapAfter=true
         if (cue && intent==='learn' && eligibleLesson && index>0 && language===entry.language &&
             !contextOnly && hasWords.test(text)) message.cue={...cue}
         if (possibleRepeat) message.possibleRepeat=true

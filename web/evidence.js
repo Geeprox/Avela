@@ -114,6 +114,11 @@ export function observedCue(item) {
   if (item.basis==='observed' && p?.source==='voice' && !p.origin) return voiceCue(p.cue)
 }
 
+export function observedOverlapAfter(item) {
+  const p=item.provenance
+  return item.basis==='observed' && p?.source==='voice' && !p.origin && p.overlapAfter===true
+}
+
 export function evidenceMessages({language='英语',messages}) {
   const label=language.trim().toLowerCase()
   const target=aliases.get(label) ?? label

@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
-import {observedCue,revisitBasis,voiceCue} from '../web/evidence.js'
+import {observedCue,observedOverlapAfter,revisitBasis,voiceCue} from '../web/evidence.js'
 
 const words=new Intl.Segmenter('zh',{granularity:'word'})
 const supportTypes=['independent','unknown','prompted','imitated']
@@ -21,6 +21,7 @@ function factOf(item,{forHistory=true}={}) {
   const fact={basis,skill,finding,evidence,provenance:{id,source,at}}
   const cue=observedCue(item)
   if (cue) fact.provenance.cue=cue
+  if (observedOverlapAfter(item)) fact.provenance.overlapAfter=true
   if (p.origin==='memory' || manual && p.origin==='correction') fact.provenance.origin=p.origin
   if (basis==='observed') fact.support=supportTypes.includes(item.support)?item.support:'unknown'
   for (const name of ['context','help','reliability']) {
@@ -58,17 +59,18 @@ function observed(item) {
 export function cueLabels(query) {
   const captions=/字幕|文字|\b(?:captions?|subtitles?)\b/i.test(query)
   const sound=/声音|播放|\b(?:audio|playback)\b/i.test(query)
-  const timing=/重叠|overlap/i.test(query)
+  const timing=/重叠|插话|打断|抢话|overlap|interrupt/i.test(query)
   if (!captions && !sound && !timing) return ()=>''
   return item=>{
     const cue=item.provenance?.source==='voice' && voiceCue(item.provenance.cue)
-    if (!cue) return ''
+    const after=timing && observedOverlapAfter(item) && '发言重叠 插话 打断 抢话 overlap interrupt'
+    if (!cue) return after || ''
     return [
       captions && cue.text==='available' && '有字幕 文字曾显示 caption captions on subtitle subtitles available',
       captions && cue.text==='hidden' && '字幕关闭 没开字幕 无字幕 caption captions off subtitle subtitles hidden',
       sound && cue.audio==='blocked' && '声音播放受阻 audio playback blocked',
       sound && cue.audio==='signal' && '播放信号 audio signal',
-      timing && cue.overlap && '发言重叠 overlap'
+      timing && cue.overlap && '发言重叠 overlap',after
     ].filter(Boolean).join(' ')
   }
 }
@@ -317,12 +319,13 @@ export function createHistory(db,reject) {
     const upper=Number.MAX_SAFE_INTEGER
     const rows=list.iterate(language,cursor?.at ?? upper,cursor?.position ?? upper)
     if (query!==undefined) {
-      const {items,pair,hits}=select(rows,query,limit,!connections?.length,plan)
+      const {items,pair,hits}=select(rows,query,limit,!connections?.length || !!query.trim(),plan)
       if (connections?.length) for (const id of hits) {
         const link=relatedTo.get(language,id,id)
         if (link) return {version,items,related:connection(link)}
       }
-      const candidate=pair && {before:fact(language,pair.before),after:fact(language,pair.after),
+      // An explicit link for a different skill should not hide today's contrast.
+      const candidate=pair && (!connections?.length || pair.score>0) && {before:fact(language,pair.before),after:fact(language,pair.after),
         material:'unsure',outcome:'unclear',candidate:true}
       return {version,items,...candidate && {candidate}}
     }

@@ -1,5 +1,5 @@
 import {randomUUID,createHash} from 'node:crypto'
-import {evidenceMessages,observedCue,revisitBasis} from '../web/evidence.js'
+import {evidenceMessages,observedCue,observedOverlapAfter,revisitBasis} from '../web/evidence.js'
 
 const sceneFields = {title:48,place:72,role:160,situation:360}
 const planFields = {destination:360,assessment:500,focus:300,method:500,adjustment:400,next:320}
@@ -79,7 +79,7 @@ material 记录相对以前的材料是否变化，changed 表示换了材料，
 function publicSource(item) {
   const {source,at,origin}=item.provenance
   const cue=observedCue(item)
-  return {source,at,...cue && {cue},...origin==='correction' && {origin}}
+  return {source,at,...cue && {cue},...observedOverlapAfter(item) && {overlapAfter:true},...origin==='correction' && {origin}}
 }
 
 function publicFinding(item) {
@@ -115,7 +115,7 @@ function observedSummary(item) {
 }
 
 function connectionSummary({before,after,material,outcome,candidate,sameLesson}) {
-  const endpoint=item=>({skill:item.skill,...observedSummary(item)})
+  const endpoint=item=>({skill:item.skill,evidence:item.evidence,...observedSummary(item)})
   return {before:endpoint(before),after:endpoint(after),material,outcome,...sameLesson===true && {sameLesson:true},
     ...candidate && {candidate:true,material:'unsure',outcome:'unclear'}}
 }
@@ -168,9 +168,9 @@ function pastEvidence(prior,links,cite) {
 function material(lesson,prior,mode) {
   const now=new Date().toISOString()
   const sources=new Map()
-  function cite(ref,allowed,{source='manual',at=now,id=randomUUID(),origin,support,original,uncertainHelp,cue}={}) {
+  function cite(ref,allowed,{source='manual',at=now,id=randomUUID(),origin,support,original,uncertainHelp,cue,overlapAfter}={}) {
     const provenance={source,at,id,...origin && {origin}}
-    sources.set(ref,{allowed,provenance,support,original,uncertainHelp,cue})
+    sources.set(ref,{allowed,provenance,support,original,uncertainHelp,cue,overlapAfter})
     return {ref,allowed}
   }
   if (prior?.brief) cite('brief',['self'])
@@ -178,7 +178,8 @@ function material(lesson,prior,mode) {
   const messages=evidenceMessages(lesson).map(({turnId,...message},i)=>{
     if (!message.allowed?.length) return message
     const ref=cite('message:'+(message.index??i),message.allowed,
-      {source:message.voice?'voice':'text',id:turnId,cue:message.cue,uncertainHelp:message.afterHint || message.possibleRepeat || message.gapBefore})
+      {source:message.voice?'voice':'text',id:turnId,cue:message.cue,overlapAfter:message.overlapAfter,
+        uncertainHelp:message.afterHint || message.possibleRepeat || message.gapBefore})
     return {...message,...ref}
   })
   const memories=lesson.memories.map(({id,...item},i)=>{
@@ -263,6 +264,7 @@ function readObservation(item,sources) {
     }
     const provenance={...source.provenance}
     if (basis==='observed' && source.cue) provenance.cue=source.cue
+    if (basis==='observed' && source.overlapAfter===true && provenance.source==='voice') provenance.overlapAfter=true
     return {...detail,basis,provenance,...(basis==='observed'?{support}:{})}
   }
   if (basis==='unknown' && ref==='') return {...detail,basis,evidence:''}

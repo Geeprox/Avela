@@ -228,6 +228,7 @@ try {
     const close = ()=>page.keyboard.press('Escape')
     async function meet() {
       if (!listeningOnly && !transitionOnly && !recoveryOnly && !marginOnly) data.turn=await liveTurn({page,peer,provider,
+        replyPreview:process.argv.includes('--a22-preview') && path.join(root,'docs','a22-reply.jpg'),
         preview:process.argv.includes('--a21-preview') && path.join(root,'docs','a21-turn.jpg')})
       if (turnOnly) return
       if (!listeningOnly && !transitionOnly && !recoveryOnly) data.margin=await marginClass({page,provider,
