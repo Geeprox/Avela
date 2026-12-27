@@ -2,7 +2,7 @@ import {createAudition} from './audition.js'
 import {defaultVoice,isVoice,liveVoices,normalizeVoice,voiceName} from './live-voices.js'
 import {ico} from './icons.js'
 
-export function createVoicePicker({initial,api,dialog,sheet,settings,inCall,ready,notice,model}) {
+export function createVoicePicker({initial,api,dialog,sheet,settings,inCall,notice}) {
   const $=selector=>dialog.querySelector(selector)
   let selected=isVoice(initial)?initial:defaultVoice
   let saving
@@ -24,8 +24,8 @@ export function createVoicePicker({initial,api,dialog,sheet,settings,inCall,read
     }
     report(message)
   }
-  const samples=createAudition(api,display)
-  const stop=()=>samples.stop()
+  const samples=createAudition(display)
+  const stop=()=>samples.close()
   dialog.addEventListener('close',stop)
   document.addEventListener('visibilitychange',()=>{if(document.hidden) stop()})
   window.addEventListener('pagehide',stop)
@@ -37,6 +37,7 @@ export function createVoicePicker({initial,api,dialog,sheet,settings,inCall,read
       ico('play',15,true)+(short?'试听':'')+'</button>'
   }
   function row() {
+    if (!inCall()) samples.prepare([selected])
     return '<div class="preference voice-pref"><button id="voiceId" data-act="voices" data-voice="'+selected+'">'+
       '<span>'+(inCall()?'音色 · 下次通话':'音色')+'</span><span>'+voiceName(selected)+ico('more',15)+'</span></button>'+
       preview(selected,true)+'</div><div class="voice-message" role="status"></div>'
@@ -63,6 +64,10 @@ export function createVoicePicker({initial,api,dialog,sheet,settings,inCall,read
     back.focus({preventScroll:true})
     const list=$('#voiceList')
     const rows=list.querySelectorAll('.voice-option')
+    const prepare=()=>{
+      if (!inCall()) samples.prepare(liveVoices.filter((_,i)=>!rows[i].hidden).map(v=>v.id))
+    }
+    prepare()
     $('#voiceSearch').oninput=event=>{
       stop()
       report('')
@@ -76,6 +81,7 @@ export function createVoicePicker({initial,api,dialog,sheet,settings,inCall,read
         group.hidden=!group.querySelector('.voice-option:not([hidden])')
       $('#noVoices').hidden=!!list.querySelector('section:not([hidden])')
       list.scrollTop=0
+      prepare()
     }
   }
 
@@ -108,7 +114,7 @@ export function createVoicePicker({initial,api,dialog,sheet,settings,inCall,read
       voices:open,useVoice:choose,
       audition(id) {
         if (inCall()) return
-        return samples.toggle(id,model(),ready())
+        return samples.toggle(id)
       }
     }
   }

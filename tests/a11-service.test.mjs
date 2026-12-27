@@ -81,17 +81,13 @@ test('暂停和退出优先于在途试验。新用户、另一语言、旧授�
   await post('/api/plan/read',a,null,401)
 })
 
-test('试听只用指定音色，校验学习者且不改变下次通话选择',async t=>{
+test('旧试听请求不会触发模型，通话仍使用个人选择',async t=>{
   const {post,enter,provider}=await classroom(t)
   const sample={voiceId:'cedar',sdp:'offer'}
-  await post('/api/audition',sample,null,401)
+  await post('/api/audition',sample,null,404)
   const who=await enter('Tao')
   await post('/api/learners/voice',{...who,voiceId:'brise'})
-  provider.audition=async body=>{
-    assert.deepEqual(body,sample)
-    return {sdp:'answer'}
-  }
-  assert.deepEqual(await post('/api/audition',{...who,...sample,goal:'private'}),{sdp:'answer'})
+  await post('/api/audition',{...who,...sample},null,404)
   assert.equal((await post('/api/learners/current',who)).voiceId,'brise')
   provider.live=async body=>({sdp:body.voiceId})
   assert.equal((await post('/api/live',{learnerSession:who.learnerSession,...sample})).sdp,'brise')

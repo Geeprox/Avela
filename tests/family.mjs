@@ -34,18 +34,45 @@ async function auditions({page,requests,viewport}) {
   const before=requests.length
   const mic=()=>page.evaluate(()=>window.micRequests||0)
   const previous=await mic()
+  await page.evaluate(()=>{
+    const original=window.fetch
+    const slow=Promise.withResolvers()
+    const probe=window.clipProbe={original,release:slow.resolve}
+    window.fetch=async(input,options)=>{
+      const path=String(input)
+      if (path.includes('/voices/marin.mp3') && !probe.failed) {
+        probe.failed=true
+        return new Response('',{status:503})
+      }
+      const response=await original(input,options)
+      if (path.includes('/voices/halo.mp3')) {
+        probe.waiting=true
+        await slow.promise
+      }
+      return response
+    }
+  })
   await page.click('#voiceId')
   const play=id=>'[data-act=audition][data-value='+id+']'
   const ready=id=>page.locator(play(id)+'[data-state=playing]').waitFor({timeout:10000})
   assert.equal(await page.locator('[data-act=useVoice]').count(),48)
   assert.equal(await page.locator('[data-act=audition]').count(),48)
   await viewport(390,844)
+  await page.waitForFunction(()=>window.clipProbe.waiting && window.clipProbe.failed)
+  await page.click(play('halo'))
+  await page.locator(play('halo')+'[data-state=loading]').waitFor()
   await page.fill('#voiceSearch','compas')
   assert.deepEqual(await page.locator('[data-act=useVoice]:visible span').allTextContents(),['Compás'])
   await page.fill('#voiceSearch','普通话')
   assert.equal(await page.locator('[data-act=useVoice]:visible').count(),2)
   await page.click(play('bailin'))
   await ready('bailin')
+  await page.evaluate(()=>{
+    window.fetch=window.clipProbe.original
+    window.clipProbe.release()
+    delete window.clipProbe
+  })
+  assert.equal(await page.getAttribute(play('bailin'),'data-state'),'playing')
   await page.click(play('tanyang'))
   await ready('tanyang')
   assert.equal(await page.locator('[data-state=playing].listen').count(),1)
@@ -57,26 +84,19 @@ async function auditions({page,requests,viewport}) {
   await page.click(play('marin'))
   await ready('marin')
   await page.locator(play('marin')+':not([data-state])').waitFor()
-  assert.equal(requests.at(-1).session.audio.output.voice,'marin')
-  assert.equal(requests.at(-1).session.delegation,undefined)
+  const unexpected=[]
+  const watch=r=>{if (r.url().includes('/voices/') || r.url().includes('/api/')) unexpected.push(r.method())}
+  page.on('request',watch)
   await page.click(play('marin'))
   await ready('marin')
-  assert.equal(requests.length,before+1)
   await page.fill('#voiceSearch','女声 英国')
   assert.equal(await page.locator('[data-act=useVoice]:visible').count(),1)
   assert.equal(await page.locator('.listen[data-state]').count(),0)
-  const blocked=Promise.withResolvers()
-  await page.route('**/api/audition',async route=>{
-    await blocked.promise
-    await route.fulfill({json:{error:'试听失败，请重试。'},status:503}).catch(()=>{})
-  },{times:1})
-  const sent=page.waitForRequest(r=>r.url().endsWith('/api/audition'))
   await page.click(play('halo'))
-  await sent
-  await page.fill('#voiceSearch','')
-  await page.click(play('tanyang'))
-  await ready('tanyang')
-  blocked.resolve()
+  await ready('halo')
+  page.off('request',watch)
+  assert.deepEqual(unexpected,[])
+  assert.equal(requests.length,before)
   await page.keyboard.press('Escape')
   await page.locator('.listen[data-state]').waitFor({state:'detached'})
   assert.equal(await mic(),previous)
@@ -460,17 +480,8 @@ export async function restartFamily({dir,lock}) {
         return post(path,body,phase)
       },provider
     })
-    const preview=await invoke('/api/audition',{learnerSession:identity.token,voiceId:'echo',sdp:'offer'},{
-      audition:async({voiceId,sdp},key,signal,history,prior)=>{
-        assert.equal(key,'fake-mac-key')
-        assert.equal(voiceId,'echo')
-        assert.equal(sdp,'offer')
-        assert.equal(history,undefined)
-        assert.equal(prior,undefined)
-        return {sdp:'audio'}
-      }
-    })
-    assert.equal(preview.sdp,'audio')
+    await assert.rejects(invoke('/api/audition',ctx,{}))
+    await post('/api/audition',ctx,'prepare',404)
     const first={...ctx,language:'日语',version:0,intent:'learn',auto:true,background:true,firstReview:true,
       operation:crypto.randomUUID(),messages:[{role:'user',voice:false,text:'我想听懂邻居的问候。'}]}
     const firstResult=await invoke('/api/plan',first,{plan:async()=>{

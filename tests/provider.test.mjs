@@ -166,28 +166,22 @@ test('a deadline expiry is distinct from caller cancellation', async t => {
   assert.equal(api.calls.length, 0)
 })
 
-test('Live 课堂与试听使用同一份内置音色表，示例不带课堂、私有指令或工具',async()=>{
+test('Live 课堂按指定音色连接，拒绝无效输入和返回的其他音色',async()=>{
   const expected='aabha alloy ash bailin ballad beacon bossa brise calandria cedar cinder compas coral delta destello echo flitz gleam halo harema hornero juni lino luciernaga marin meridian nader nira noeul nuri orkun pearl quartz ripple sage sandeul senda shida shimmer sillage stone tanyang tempo verse vesper willow yaz yomna'.split(' ')
   assert.deepEqual(liveVoices.map(v=>v.id).sort(),expected)
   const api=mock({transport:{sdp:answer}},{liveModel:'live-fixture'})
   for (const voiceId of expected) {
     const body={sdp:offer,voiceId,...chat}
     await api.live(body,key)
-    await api.audition({...body,instructions:'private',goal:'private'},key)
-    const [lesson,sample]=api.calls.slice(-2)
-    assert.equal(sample.url,lesson.url)
-    assert.equal(sample.body.session.model,lesson.body.session.model)
-    for(const {body} of [lesson,sample]) assert.equal(body.session.audio.output.voice,voiceId)
-    assert.deepEqual(sample.body.transport,{type:'webrtc',sdp:offer})
-    assert.equal(sample.body.session.store,false)
-    assert.equal(sample.body.session.delegation,undefined)
-    assert.doesNotMatch(JSON.stringify(sample.body),/private|下雨天/)
-    assert.deepEqual(sample.body.session.input,api.calls[1].body.session.input)
+    const session=api.calls.at(-1).body.session
+    assert.equal(session.audio.output.voice,voiceId)
+    assert.equal(session.model,'live-fixture')
+    assert.equal(session.store,false)
   }
-  for (const voiceId of ['yulan','wutong','__proto__','Bailin',{},undefined])
-    await assert.rejects(api.audition({sdp:offer,voiceId},key),{status:400})
-  await assert.rejects(api.audition({sdp:'',voiceId:'marin'},key),{status:400})
-  assert.equal(api.calls.length,expected.length*2)
+  for (const voiceId of ['yulan','wutong','__proto__','Bailin',{},null])
+    await assert.rejects(api.live({...chat,sdp:offer,voiceId},key),{status:400})
+  await assert.rejects(api.live({...chat,sdp:'',voiceId:'marin'},key),{status:400})
+  assert.equal(api.calls.length,expected.length)
   const mismatch=mock({session:{audio:{output:{voice:'ash'}}},transport:{sdp:answer}})
-  await assert.rejects(mismatch.audition({voiceId:'sage',sdp:offer},key),{status:502})
+  await assert.rejects(mismatch.live({...chat,voiceId:'sage',sdp:offer},key),{status:502})
 })

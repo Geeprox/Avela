@@ -1,5 +1,6 @@
 import {keepVisual,emptyPreparation} from './visual-fixture.mjs'
 import {asLearner,profiles} from './profiles.mjs'
+import {offlineSamples} from './samples.mjs'
 import {studioClass} from './a23-stage.mjs'
 // Exercise the shipped classroom with two Chromium peers, no provider access.
 import assert from 'node:assert/strict'
@@ -431,6 +432,7 @@ try {
   }
   if (arrivalOnly) await voiceClassroom()
   else if (!visualOnly) await restartFamily({dir,lock})
+  if (mobileOnly || (!visualOnly && !arrivalOnly)) data.offlineSamples=await offlineSamples(browser,mobileOnly)
   if (!arrivalOnly && !visualOnly && !process.argv.includes('--transfer-only')) {
     await voiceClassroom()
     await reviewAfterClose(browser,provider,vault)

@@ -486,13 +486,6 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
     },key,signal)
   }
 
-  function audition({sdp,voiceId},key,signal) {
-    return connectLive(sdp,voiceId,{
-      instructions:'接通后立即自然地读一遍示例，先说中文再说英文。不要加开场白，读完保持安静。',
-      input:liveInput([{role:'developer',content:'示例：你好，今天过得怎么样？ What made you smile today?'}])
-    },key,signal)
-  }
-
   async function connectLive(sdp,voiceId,options,key,signal) {
     if (!isVoice(voiceId)) throw error(400,'请选择音色。')
     if (typeof sdp !== 'string' || !sdp.trim() || Buffer.byteLength(sdp) > 65536)
@@ -620,6 +613,6 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
       return {reachable:false,...cause?.code==='AVELA_TUNNEL_REFUSED' && {proxy:true}}
     }
   }
-  return { live, audition, chat, reflect, transfer:practice, plan:design('plan'), scenario:design('scenario'), check,backdrop,visual,connectivity,
+  return { live, chat, reflect, transfer:practice, plan:design('plan'), scenario:design('scenario'), check,backdrop,visual,connectivity,
     models: { live: liveModel, teacher: model } }
 }

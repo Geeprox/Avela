@@ -141,8 +141,7 @@ function notice(text) {
   popupTimer = setTimeout(() => $('toast').classList.remove('show'),3800)
 }
 const voicePicker=createVoicePicker({
-  initial:restored?.voiceId,api,dialog:$('sheet'),sheet,settings,inCall:()=>!!voice,ready,notice,
-  model:()=>account.models?.live
+  initial:restored?.voiceId,api,dialog:$('sheet'),sheet,settings,inCall:()=>!!voice,notice
 })
 function sheet(title,content,panel='') {
   voicePicker.stop()

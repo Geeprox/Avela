@@ -1,3 +1,5 @@
+import {liveVoices} from '../web/live-voices.js'
+import {createHash} from 'node:crypto'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {launch} from '../server/app.mjs'
@@ -58,4 +60,28 @@ test('only a locally launched tab can invoke the teacher; no keys or internal er
   const sample = await fetch(origin+'/scenes/train.mp3',{headers:{Range:'bytes=0-1'}})
   assert.equal(sample.status,206)
   assert.equal((await sample.arrayBuffer()).byteLength,2)
+})
+
+test('所有音色都随应用提供，读取和重播无需密钥',async t=>{
+  let reads=0
+  const {server,origin}=await launch({memoryFile:':memory:',vault:{get:async()=>{reads++;return ''}}})
+  t.after(()=>{server.closeAllConnections();server.close()})
+  const ids=new Set()
+  for(const {id} of liveVoices) {
+    const url=origin+'/voices/'+id+'.mp3'
+    const response=await fetch(url)
+    assert.equal(response.status,200,id)
+    assert.equal(response.headers.get('content-type'),'audio/mpeg')
+    assert.match(response.headers.get('cache-control'),/^private, max-age=/)
+    const bytes=Buffer.from(await response.arrayBuffer())
+    assert(bytes.length>0,id)
+    ids.add(createHash('sha256').update(bytes).digest('hex'))
+    const replay=await fetch(url,{headers:{Range:'bytes=0-7'}})
+    assert.equal(replay.status,206)
+    assert.deepEqual(Buffer.from(await replay.arrayBuffer()),bytes.subarray(0,8))
+  }
+  assert.equal(ids.size,liveVoices.length)
+  assert.equal((await fetch(origin+'/voices/unknown.mp3')).status,404)
+  assert.equal((await fetch(origin+'/voice-meter.js')).status,404)
+  assert.equal(reads,0)
 })
