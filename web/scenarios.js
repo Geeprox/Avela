@@ -2,46 +2,89 @@ const $=id=>document.getElementById(id)
 export function createScenes({prefs,ui,api,lesson,ready,busy,apply,receipt,resetDesk}) {
   const {button,esc,sheet}=ui
   let request,selected,suggested,source,draft
-  let painting,picture,failed=false
+  let painting,picture,failed=false,reserve,view='',predictions=0
   const autoOption=()=>prefs.autoArt===false?'':'<small class="artNote">进入后自动配图 · 另计费</small>'
   $('sheet').addEventListener('close',()=>{if(!open()) stop()})
+  function discard() {
+    if(painting?.predicted) {painting.abort();painting=null}
+    if(reserve)URL.revokeObjectURL(reserve.img.src)
+    reserve=null
+  }
   function clearImage() {
+    discard()
     painting?.abort()
     painting=null
     failed=false
+    view=''
     if (picture) {
       picture.remove()
       URL.revokeObjectURL(picture.src)
       picture=null
     }
   }
-  async function paint(automatic=false) {
-    if (!selected || painting || !ready()) return
+  function exhibit(img,scene) {
+    if(picture) {
+      picture.remove()
+      URL.revokeObjectURL(picture.src)
+    }
+    picture=img
+    view=scene
+    img.id='generated'
+    $('stage').querySelector('.shade').before(img)
+  }
+  // Decoded predictions stay offstage. The model may abandon them at no UI cost.
+  function background() {
+    return {enabled:prefs.autoArt!==false && predictions<2,
+      current:view,pending:painting?.scene,reserve:reserve?.scene}
+  }
+  function direct({change,view:scene},fresh) {
+    if(change==='keep' || prefs.autoArt===false)return
+    if(change==='clear')return clearImage()
+    if(change==='discard')return discard()
+    if(change==='reveal' || (change==='show' && scene===reserve?.scene)) {
+      if(reserve) {
+        exhibit(reserve.img,reserve.scene)
+        reserve=null
+      } else if(painting?.predicted)painting.reveal=fresh
+      return
+    }
+    if(!scene || scene===view || scene===reserve?.scene)return
+    if(painting?.scene===scene) {
+      if(change==='show' && painting.predicted)painting.reveal=fresh
+      return
+    }
+    if(!background().enabled || !ready())return
+    if(painting && !painting.predicted && change==='prepare')return
+    discard()
+    painting?.abort()
+    painting=null
+    predictions++
+    paint(true,scene,change==='show'?fresh:null)
+  }
+  async function paint(automatic=false,scene=lesson().situation,reveal) {
+    const predicted=reveal!==undefined
+    if ((!selected && !predicted) || painting || !ready()) return
     if(!automatic) ui.close()
     failed=false
-    const job=painting=new AbortController()
+    const job=painting=Object.assign(new AbortController(),{predicted,scene,reveal})
     ui.rerender()
     let url
     try {
-      const {webp}=await api('backdrop',{situation:lesson().situation},job.signal)
+      const {webp}=await api('backdrop',{situation:scene},job.signal)
+      if(job.signal.aborted)return
       const img=new Image()
-      img.id='generated'
       img.alt=''
       url=URL.createObjectURL(new Blob([Uint8Array.from(atob(webp),c=>c.charCodeAt(0))],{type:'image/webp'}))
       img.src=url
       await img.decode()
       if (job.signal.aborted) return
-      if (picture) {
-        URL.revokeObjectURL(picture.src)
-        picture.remove()
-      }
-      picture=img
-      $('stage').querySelector('.shade').before(img)
+      if(!predicted || job.reveal?.())exhibit(img,scene)
+      else reserve={img,scene}
       receipt({title:'情境画面',usage:{images:1}})
       url=null
     } catch(err) {
       if (!job.signal.aborted) {
-        failed=true
+        failed=!predicted && !picture
         if(!automatic) ui.notice(err.safeMessage || '画面暂时不可用，仍可继续交流。')
       }
     } finally {
@@ -65,17 +108,19 @@ export function createScenes({prefs,ui,api,lesson,ready,busy,apply,receipt,reset
     stop()
     clearImage()
     resetDesk()
+    predictions=0
     selected=null
     source=undefined
   }
-  function stage(scene,own=false) {
+  function stage(scene,own=false,preparation) {
     if (busy()) return ui.notice('结束当前对话后再换情境。')
     stop()
     clearImage()
     resetDesk()
+    predictions=0
     source=!scene ? undefined : lesson().memoryRevision===null ? 'private' : own ? 'own' : 'personal'
     selected=scene
-    apply()
+    apply(preparation)
     if(scene && prefs.autoArt!==false) paint(true)
   }
   function choose(idea='') {
@@ -125,7 +170,7 @@ export function createScenes({prefs,ui,api,lesson,ready,busy,apply,receipt,reset
     } finally { if (request===job) request=null }
   }
   return {
-    current:()=>selected,source:()=>source,stop,reset,stage,pictureAction,clearImage,
+    current:()=>selected,source:()=>source,stop,reset,stage,pictureAction,clearImage,background,direct,discard,
     actions:{
       scene:()=>choose(),editIdea:()=>choose(draft),inventScene:invent,acceptScene:()=>suggested && stage(suggested),clearScene:()=>stage(null),paint:()=>paint(),
       ownScene:()=>{
@@ -135,4 +180,66 @@ export function createScenes({prefs,ui,api,lesson,ready,busy,apply,receipt,reset
       }
     }
   }
+}
+
+// One volatile draft, scoped to the exact learner, language and authorized revision.
+// Only a few synthetic titles survive a reload in this tab, never the conversation.
+export function createPreparation({api,scope,refresh,storage}) {
+  let draft
+  function valid() {
+    return draft && !draft.controller.signal.aborted && scope()?.key===draft.key
+  }
+  function cancel() {
+    draft?.controller.abort()
+    draft=undefined
+  }
+  async function prepare() {
+    const state=scope()
+    if(valid())return
+    cancel()
+    if(!state)return
+    const {key,language,version,memoryRevision,focus,materials}=state
+    const entry=draft={key,controller:new AbortController()}
+    const current=()=>entry===draft && valid()
+    const signal=entry.controller.signal
+    let recentTitles=[]
+    try {
+      const seen=JSON.parse(storage().getItem('avela.recent.'+state.owner))
+      if(seen?.language===language && seen.memoryRevision===memoryRevision && Array.isArray(seen.titles))
+        recentTitles=seen.titles.filter(t=>typeof t==='string' && t.length<=48).slice(-3)
+    } catch {}
+    try {
+      const result=await api('scenario',{language,intent:'learn',memoryRevision,version,warmup:true,recentTitles,messages:[]},signal)
+      if(!current())return
+      const scene=result.scenario
+      entry.usage=result.usage
+      entry.resolved=true
+      if(!scene || recentTitles.includes(scene.title))return
+      entry.scene=scene
+      refresh()
+      if(!materials || !current())return
+      const situation=[scene.title,scene.place,scene.role,scene.situation].filter(Boolean).join(' · ')
+      entry.preview=api('visual',{language,focus,intent:'learn',scene:'custom',situation,
+        memoryRevision:null,messages:[],elapsedSeconds:0},signal).catch(()=>null)
+      entry.result=await entry.preview
+    } catch {
+      // Classroom start and manual changes never wait on a preview.
+    }
+  }
+  function take(use) {
+    if(!use || !valid()) {cancel();return}
+    const entry=draft,state=scope()
+    draft=undefined
+    if(!entry.resolved)entry.controller.abort()
+    if(entry.scene) {
+      try {
+        const id='avela.recent.'+state.owner
+        const recent=JSON.parse(storage().getItem(id))
+        const prior=recent?.memoryRevision===state.memoryRevision && recent.language===state.language && Array.isArray(recent.titles)?recent.titles:[]
+        storage().setItem(id,JSON.stringify({memoryRevision:state.memoryRevision,language:state.language,titles:[...prior.slice(-2),entry.scene.title]}))
+      } catch {}
+    }
+    return entry
+  }
+  return {prepare,cancel,take,scene:()=>valid()?draft.scene:null}
 }

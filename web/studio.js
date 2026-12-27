@@ -1,4 +1,4 @@
-import {facts,validVisual} from './desk.js'
+import {facts,validForecast,validVisual} from './desk.js'
 
 const $=name=>document.getElementById(name)
 const element=(tag,words)=>{
@@ -7,12 +7,53 @@ const element=(tag,words)=>{
   return el
 }
 
+// Only these SVG nodes and attributes are created. No markup, remote assets,
+// custom styles, event bodies or executable code are accepted from the model.
+function illustration({drawing,rows,title},select) {
+  const svg=(name,attrs)=>{
+    const node=document.createElementNS('http://www.w3.org/2000/svg',name)
+    for(const [k,v] of Object.entries(attrs)) node.setAttribute(k,v)
+    return node
+  }
+  const {height,paper,paths}=drawing
+  const canvas=svg('svg',{viewBox:'0 0 800 '+height,role:'group','aria-label':title,class:'illustration'})
+  canvas.append(svg('rect',{width:800,height,fill:paper}))
+  for(const {d,stroke,width,fill,target} of paths) {
+    const shape=svg('path',{d,stroke,fill,'stroke-width':width,'stroke-linejoin':'round','stroke-linecap':'round'})
+    if(target) {
+      shape.setAttribute('data-region',target-1)
+      shape.addEventListener('click',()=>select(target-1))
+    }
+    canvas.append(shape)
+  }
+  for(const [index,{x,y,label,detail,aside}] of rows.entries()) {
+    const group=svg('g',{role:'button',tabindex:0,'data-pin':index,'aria-pressed':'false',
+      'aria-label':[label,detail,aside].filter(Boolean).join(' · ')})
+    const name=Array.from(label)
+    const tag=name.length<=17?label:String(index+1)
+    const width=Math.min(286,42+Array.from(tag).reduce((n,c)=>n+(c.codePointAt(0)>255?27:14),0))
+    const px=Math.min(792-width/2,Math.max(8+width/2,x)),py=Math.min(height-32,Math.max(32,y))
+    const caption=svg('text',{x:px,y:py+9,'text-anchor':'middle',dir:'auto'})
+    caption.textContent=tag
+    group.append(svg('rect',{x:px-width/2,y:py-25,width,height:50,rx:8}),caption)
+    group.addEventListener('click',()=>select(index))
+    group.addEventListener('keydown',event=>{
+      if(event.key==='Enter'||event.key===' ') {
+        event.preventDefault()
+        select(index)
+      }
+    })
+    canvas.append(group)
+  }
+  return canvas
+}
+
 // A disposable, single-lesson work surface. Never write a pointer or an AI
 // suggestion into the learner transcript, assessment or long-term memory.
-export function createDesk({api,current,allowed,receipt,update,now=()=>performance.now()}) {
+export function createDesk({api,current,allowed,receipt,update,art,focus,now=()=>performance.now()}) {
   const holder=$('material'),paper=$('paper'),open=$('showPaper')
   let material=null,point=null,opportunity='',folded=false
-  let pointedAt
+  let pointedAt,standby,highlight,scroll=0
   let timer,job,epoch=0,budget=0,queued=false,earliest=0,last='',started
   function elapsed() {return started===undefined ? 0 : Math.floor((now()-started)/1000)}
   function begin() {started??=now()}
@@ -22,21 +63,70 @@ export function createDesk({api,current,allowed,receipt,update,now=()=>performan
     const selection={pointed:data.pointed,visible:data.visible,item:material?.rows[point]}
     update({...pointer?selection:data,elapsedSeconds:elapsed()})
   }
+  function edges() {
+    paper.classList.toggle('more-above',paper.scrollTop>2)
+    paper.classList.toggle('more-below',paper.scrollHeight>paper.scrollTop+paper.clientHeight+2)
+  }
+  paper.addEventListener('scroll',edges,{passive:true})
+  new ResizeObserver(edges).observe(paper)
   function mark() {
-    for(const [index,button] of [...paper.querySelectorAll('button')].entries())
-      button.setAttribute('aria-pressed',String(index===point))
+    for(const button of paper.querySelectorAll('button,[data-pin]'))
+      button.setAttribute('aria-pressed',String(Number(button.dataset.index??button.dataset.pin)===point))
+    for(const shape of paper.querySelectorAll('[data-region]'))
+      shape.classList.toggle('pointed',Number(shape.dataset.region)===point)
+    const detail=paper.querySelector('.map-detail')
+    if(detail) {
+      const row=material.rows[point]
+      detail.textContent=row?[row.label,row.detail,row.aside].filter(Boolean).join(' · '):''
+    }
+  }
+  function illuminate(label) {
+    const target=label && material?.rows.findIndex(row=>row.label===label)
+    if(highlight===target)return
+    highlight=target
+    for(const pin of paper.querySelectorAll('[data-pin]'))
+      pin.classList.toggle('indicated',Number(pin.dataset.pin)===target)
+    for(const button of paper.querySelectorAll('button')) {
+      const on=Number(button.dataset.index)===target
+      button.classList.toggle('indicated',on)
+      if(on && point===null && !paper.matches(':focus-within,:hover')) {
+        const rect=button.getBoundingClientRect(),area=paper.getBoundingClientRect()
+        if(rect.top<area.top || rect.bottom>area.bottom)
+          paper.scrollTop+=rect.top-area.top-(area.height-rect.height)/2
+      }
+    }
   }
   function draw() {
     holder.hidden=!material || folded
     open.hidden=!material || !folded
     $('studio').classList.toggle('with-paper',!holder.hidden)
     if(holder.hidden) {paper.replaceChildren();return}
-    const focus=paper.contains(document.activeElement) ? document.activeElement.dataset.index : undefined
+    holder.dataset.layout=material.layout
+    const focused=paper.contains(document.activeElement) ? document.activeElement.dataset.index : undefined
     const title=element('h2',material.title)
     title.id='materialTitle'
     const content=element('div')
     content.className='entries'
+    const select=index=>{
+      point=point===index?null:index
+      pointedAt=learner()
+      mark()
+      pause()
+      notify(true)
+    }
+    let group,name
     for(const [index,item] of material.rows.entries()) {
+      if(!group || item.section && name!==item.section) {
+        group=element('section')
+        name=item.section
+        if(name) {
+          const h=element('h3',name)
+          h.id='part-'+index
+          group.append(h)
+          group.setAttribute('aria-labelledby',h.id)
+        }
+        content.append(group)
+      }
       const button=element('button')
       button.dataset.index=index
       button.type='button'
@@ -44,32 +134,43 @@ export function createDesk({api,current,allowed,receipt,update,now=()=>performan
       copy.append(element('strong',item.label))
       if(item.detail) copy.append(element('small',item.detail))
       button.append(copy,element('em',item.aside))
-      button.onclick=()=>{
-        point=point===index?null:index
-        pointedAt=learner()
-        mark()
-        stop()
-        notify(true)
-        // A pointer already has an immediate recipient. No extra request until speech changes.
-      }
-      content.append(button)
+      button.onclick=()=>select(index)
+      group.append(button)
     }
+    holder.classList.toggle('spread',content.childElementCount>1 && material.rows.length>7)
     paper.dataset.layout=material.layout
-    paper.replaceChildren(element('p',material.kicker),title,content)
+    const surface=[element('p',material.kicker),title]
+    if(material.drawing) {
+      const detail=element('div')
+      detail.className='map-detail'
+      detail.setAttribute('aria-live','polite')
+      surface.push(illustration(material,select),detail)
+    }
+    paper.replaceChildren(...surface,content)
     mark()
-    if(focus!==undefined) (content.children[Number(focus)] || $('foldPaper')).focus({preventScroll:true})
-    else paper.scrollTop=0
+    if(focused!==undefined) (content.querySelector('[data-index="'+Number(focused)+'"]') || $('foldPaper')).focus({preventScroll:true})
+    else paper.scrollTop=scroll
+    edges()
     if(!$('studio').classList.contains('quiet') && !matchMedia('(prefers-reduced-motion: reduce)').matches)
       paper.animate([{opacity:.3,transform:'translateY(7px)'},{}],{duration:300,easing:'ease-out'})
   }
-  $('foldPaper').onclick=()=>{folded=true;stop();draw();notify();open.focus({preventScroll:true})}
+  $('foldPaper').onclick=()=>{scroll=paper.scrollTop;folded=true;stop();draw();notify();open.focus({preventScroll:true})}
   open.onclick=()=>{folded=false;draw();notify();$('foldPaper').focus({preventScroll:true});consider()}
-  function stop() {
+  function pause() {
     epoch++
     clearTimeout(timer)
     job?.abort()
     job=null
     queued=false
+  }
+  function forget() {
+    standby?.job?.abort()
+    standby=null
+  }
+  function stop() {
+    pause()
+    forget()
+    art().discard()
   }
   function reset(keepSession=false) {
     stop()
@@ -77,16 +178,17 @@ export function createDesk({api,current,allowed,receipt,update,now=()=>performan
       started=undefined
       budget=earliest=0
     }
-    material=point=null
+    material=point=highlight=null
+    scroll=0
     last=opportunity=''
     folded=false
     draw()
   }
   function snapshot() {
     const {goal,language,situation,scene,rolePlay,messages}=current()
-    // Only the local, visible lesson. No learner name, record, notes or study data.
-    return {goal,language,situation,scene,intent:'learn',memoryRevision:null,
-      messages:messages.filter(m=>m.rolePlay===rolePlay).slice(-7).map(({role,text})=>({role,text:text.slice(-360)}))}
+    // Only the authorized focus and the present encounter, never the entire plan.
+    return {goal,language,situation,scene,focus:focus(),intent:'learn',memoryRevision:null,
+      messages:messages.filter(m=>m.rolePlay===rolePlay).slice(-12).map(({role,text,afterHint})=>({role,text:text.slice(-360),...afterHint&&{afterHint:true}}))}
   }
   function learner() {
     const rows=current().messages.filter(m=>m.role==='user')
@@ -98,46 +200,107 @@ export function createDesk({api,current,allowed,receipt,update,now=()=>performan
     // Coalesce deltas. This is an API traffic budget, never a turn detector.
     timer=setTimeout(predict,Math.max(immediate?0:520,earliest-now()))
   }
+  const fresh=at=>allowed() && !folded && at===learner() && (point===null || pointedAt!==at)
+  function show(next) {
+    if(JSON.stringify(material)===JSON.stringify(next))return
+    const prior=point!==null && material?.rows[point]
+    material=next
+    const match=prior ? material?.rows.findIndex(r=>r.label===prior.label && r.aside===prior.aside) : -1
+    point=match>=0?match:null
+    scroll=0
+    highlight=null
+    draw()
+  }
+  function reveal(at) {
+    if(!standby)return
+    standby.requested=at
+    if(standby.material && fresh(at)) {
+      show(standby.material)
+      standby=null
+    }
+  }
+  function unavailable(err) {
+    if([401,403,429].includes(err.status)) budget=36
+    if(!material && budget===1)update({visible:null,unavailable:true})
+  }
+  // A larger document can take longer than a turn. Forecasts stay available
+  // while it is being typeset. Only its latest owner can put it on the desk.
+  async function build(input,brief,requested) {
+    if(!brief || budget>=36)return
+    if(standby?.brief===brief) {
+      if(requested)reveal(requested)
+      return
+    }
+    forget()
+    const slot=standby={brief,requested,job:new AbortController()}
+    budget++
+    try {
+      const result=await api('visual',{...input,brief,desk:value(),elapsedSeconds:elapsed()},slot.job.signal)
+      if(standby!==slot || !allowed() || folded)return
+      const {usage,...reply}=result
+      if(usage)receipt({title:'随堂材料',usage})
+      if(!validVisual(reply) || !reply.material) {forget();return}
+      slot.material=reply.material
+      slot.job=null
+      if(slot.requested && fresh(slot.requested)) {
+        reveal(slot.requested)
+        notify()
+      }
+    } catch(err) {
+      if(standby===slot){forget();unavailable(err)}
+    }
+  }
   async function predict() {
     if(!allowed() || folded || budget>=36) return
     if(job) {queued=true;return}
     const input=snapshot()
     const key=JSON.stringify([input,point])
-    if(last===key || (!input.messages.length && !input.situation && !input.goal)) return
+    if(last===key || (!input.messages.length && !input.situation && !input.goal && !input.focus))return
     const version=epoch
-    const atRequest=learner()
+    const at=learner()
     last=key
     budget++
     earliest=now()+4200
     job=new AbortController()
+    // For an explicit scene the art is already in flight. Start printing
+    // directly, without waiting for an additional planning round trip.
+    const forecast=!!(material || standby || input.messages.length || !input.situation)
+    const reserve=standby && {brief:standby.brief,title:standby.material?.title,building:!!standby.job}
     try {
-      const result=await api('visual',{...input,desk:value(),elapsedSeconds:elapsed()},job.signal)
-      if(epoch!==version || !allowed() || folded) return
-      if(result.usage) receipt({title:'随堂材料',usage:result.usage})
-      if(atRequest!==learner()) {queued=true;return}
+      const result=await api('visual',{...input,desk:value(),elapsedSeconds:elapsed(),
+        ...forecast && {forecast,reserve,background:art().background()}},job.signal)
+      if(epoch!==version || !allowed() || folded)return
       const {usage,...reply}=result
-      if(!validVisual(reply)) return
+      if(usage)receipt({title:'随堂材料',usage})
+      const ahead=validForecast(reply)
+      if(!ahead && !validVisual(reply))return
+      if(at!==learner()) {
+        // An early draft can be offered for re-evaluation, never shown on stale authority.
+        if(!ahead && reply.material && !standby)standby={material:reply.material,brief:''}
+        queued=true
+        return
+      }
       const previous=JSON.stringify(value())
       opportunity=reply.opportunity
-      // Keep the target of “this one” still while the learner is pointing.
-      if(reply.change!=='keep' && (point===null || pointedAt!==atRequest)) {
-        const label=point!==null && material?.rows[point].label
-        const next=reply.material
-        if(JSON.stringify(material)!==JSON.stringify(next)) {
-          material=next
-          const match=material?.rows.findIndex(r=>r.label===label)
-          point=match>=0?match:null
-          draw()
+      if(ahead) {
+        art().direct(reply.background,()=>version===epoch && fresh(at))
+        illuminate(reply.highlight)
+      }
+      if(reply.change==='discard')forget()
+      if(reply.change==='clear' && fresh(at)){forget();show(null)}
+      if(reply.change==='reveal')reveal(at)
+      if(['show','prepare'].includes(reply.change)) {
+        const requested=reply.change==='show'?at:null
+        if(ahead)void build(input,reply.brief,requested)
+        else {
+          forget()
+          standby={material:reply.material,brief:''}
+          if(requested)reveal(at)
         }
       }
-      if(previous!==JSON.stringify(value())) notify()
+      if(previous!==JSON.stringify(value()))notify()
     } catch(err) {
-      // A failed preview must not interrupt a conversation or post into a new one.
-      if(epoch===version) {
-        last=''
-        if([401,403,429].includes(err.status)) budget=36
-        if(!material && budget===1) update({visible:null,unavailable:true})
-      }
+      if(epoch===version) {last='';unavailable(err)}
     } finally {
       if(version===epoch) {
         job=null
@@ -145,5 +308,34 @@ export function createDesk({api,current,allowed,receipt,update,now=()=>performan
       }
     }
   }
-  return {begin,elapsed,consider,notify,stop,reset,value}
+  function prime(entry) {
+    if(!entry?.preview || !allowed()) {entry?.controller.abort();return false}
+    const at=learner(),version=epoch
+    const apply=result=>{
+      if(epoch!==version || entry.controller.signal.aborted || !allowed() || folded)return
+      if(!result) {last='';consider(true);return}
+      const {usage,...reply}=result
+      if(usage)receipt({title:'随堂材料',usage})
+      if(!validVisual(reply) || !reply.material || !fresh(at))return
+      if(reply.change==='prepare')standby={material:reply.material,brief:''}
+      else {
+        opportunity=reply.opportunity
+        show(reply.material)
+        notify()
+      }
+    }
+    budget++
+    last=JSON.stringify([snapshot(),point])
+    if(entry.result)apply(entry.result)
+    else {
+      job=entry.controller
+      entry.preview.then(apply).finally(()=>{
+        if(version!==epoch)return
+        job=null
+        if(queued) {queued=false;consider(true)}
+      })
+    }
+    return true
+  }
+  return {begin,elapsed,consider,notify,stop,reset,value,prime}
 }

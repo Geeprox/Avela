@@ -1,6 +1,6 @@
 import {createDesk} from './studio.js'
 import {createPlanning} from './planning.js'
-import {createScenes} from './scenarios.js'
+import {createScenes,createPreparation} from './scenarios.js'
 import {ico} from './icons.js'
 import {Thread,restrictions,sampleWithGaps} from './thread.js'
 import {createVoice} from './voice.js'
@@ -151,7 +151,7 @@ function arrival() {
   $('line').textContent=loading?'你好。':title
   $('line').classList.toggle('long-title',title.length>10)
   $('translation').textContent=loading?'正在打开你的课堂…':
-    plan?.today?.why || plan?.focus || '我们慢慢聊。中文、'+prefs.language+'都可以。'
+    preparation.scene()?.situation || plan?.today?.why || plan?.focus || '我们慢慢聊。中文、'+prefs.language+'都可以。'
   const start=button('beginClass',loading?'读取进度…':plan?'继续学习':'和 Elena 见面','join','mic')
   return person?start+button('scene','更多方式','casual','lines'):start
 }
@@ -213,6 +213,10 @@ async function enterClass(voiceMode) {
   try {
     const firstReview=writingPlan && !initial.privateSession && !initial.noAssessment && await planning.configure(option.checked)
     if (!first.isConnected || !$('sheet').open || journal.revision()!==revision) return
+    const message=first.value.trim()
+    const use=!message && !goal && !initial.privateSession && !initial.noAssessment && !startSuspended()
+    const prepared=preparation.take(use)
+    const scene=use && (prepared?.scene || (!prepared?.resolved && record?.automatic && record?.plan?.scene))
     mode='learn'
     comparison=!!$('comparison')?.checked && !$('privateLesson')?.checked && !initial.noAssessment && !initial.privateSession
     studyId=comparison ? record?.study?.id : undefined
@@ -223,7 +227,8 @@ async function enterClass(voiceMode) {
     thread=new Thread()
     if (firstReview) firstReviews.add(thread)
     allowText=true
-    const message=first.value.trim()
+    if(prepared?.usage)teaching.receipt({title:'情境设计',usage:prepared.usage})
+    if(scene)studio.stage(scene,false,prepared)
     if (voiceMode) {
       if (message) {
         thread.write('user',message,prefs.language)
@@ -568,6 +573,7 @@ const journal = createJournal({
   api, ui:{sheet,close,button,esc,notice}, ready, busy:()=>!!(pending || voice),
   nas:()=>account.hosted?'server':!!account.nas,lesson:()=>context(true), language:()=>prefs.language, receipt:entry=>thread.receipts.push(entry),
   separate() {
+    preparation.cancel()
     planning.cancel()
     studio.stop()
     desk.reset()
@@ -597,7 +603,8 @@ const practice = createTransfer({
 const teaching = {api,ready,busy:()=>!!(pending || voice),lesson:()=>context(true),
   receipt:entry=>thread.receipts.push(entry),ui:{sheet,button,esc,close,notice,settings,
     resetScene:()=>{comparison=false;studyId=undefined;studio.reset();thread.separate({keepLimits:true});practice.invalidate();journal.invalidate();pending?.abort();voice?.session.end();render()},rerender:()=>renderContent(false)}}
-const desk=createDesk({api,current:()=>context(),receipt:teaching.receipt,
+const desk=createDesk({api,current:()=>context(),receipt:teaching.receipt,art:()=>studio,
+  focus:()=>planning.current()?.plan?.focus?.slice(0,200),
   allowed:()=>ready() && mode==='learn' && prefs.materials!==false && !thread.limits().noAssessment &&
     !thread.limits().privateSession && !comparison && !voice?.byEar,
   update:info=>{
@@ -609,7 +616,8 @@ function classroomFacts(){
   if(mode!=='learn' || thread.limits().noAssessment) return {}
   return {elapsedSeconds:desk.elapsed(),...prefs.materials!==false && {desk:desk.value()}}
 }
-const studio = createScenes({...teaching,prefs,resetDesk:desk.reset,apply(){
+const studio = createScenes({...teaching,prefs,resetDesk:desk.reset,apply(prepared){
+  preparation.cancel()
   if (mode==='home') mode='learn'
   thread.setRolePlay(!!studio.current())
   practice.invalidate()
@@ -619,7 +627,7 @@ const studio = createScenes({...teaching,prefs,resetDesk:desk.reset,apply(){
   if (!studio.current()) return render()
   writing=false
   setSubtitles('film')
-  desk.consider(true)
+  if(!desk.prime(prepared))desk.consider(true)
 }})
 const planning = createPlanning({...teaching,lesson:()=>context(true,true),firstReview:()=>firstReviews.has(thread),
   person,stage:studio.stage,reload:journal.reload,begin:beginClass,
@@ -628,9 +636,28 @@ const planning = createPlanning({...teaching,lesson:()=>context(true,true),first
     const study=planning.current()?.study
     if (comparison && (studyId ? study?.id!==studyId || study.status!=='active' : study?.status==='active'))
       return leaveComparison()
-    if (mode==='home') render()
+    if (mode==='home') {render();prepareHome()}
   }
 })
+function startSuspended() {
+  return $('privateLesson')?.checked || $('comparison')?.checked || !$('reviewClass')?.checked
+}
+function preparationScope() {
+  if(mode!=='home' || !person || !ready() || goal || thread.limits().privateSession ||
+     thread.limits().noAssessment || thread.entries.length || studio.current())return
+  const record=planning.current()
+  if(!record?.automatic || !record.plan || record.review?.state==='working')return
+  const {language,version}=record,memoryRevision=journal.revision(),materials=prefs.materials!==false
+  if(!Number.isSafeInteger(memoryRevision))return
+  return {owner:person.id,language,version,memoryRevision,focus:record.plan.focus,materials,
+    key:JSON.stringify([person.id,language,version,memoryRevision,materials])}
+}
+const preparation=createPreparation({api,scope:preparationScope,storage:()=>sessionStorage,
+  refresh:()=>renderContent(false)})
+function prepareHome() {
+  if(!document.hidden && mode==='home')void preparation.prepare()
+}
+document.addEventListener('visibilitychange',prepareHome)
 
 const usageInfo='<details><summary>用量与隐私</summary><p class="sub">语音按连接时长计费，静音也计时。文字、随堂教具、备课和配图另计。<a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">OpenAI 定价</a></p>'+
   '<p class="sub">语音、近期对话和获准使用的资料会发送给 OpenAI。Avela 不保存录音，私人手记只在本浏览器。</p></details>'
@@ -650,7 +677,7 @@ function settings() {
     '<div class="block"><label for="artwork">默认布景</label><select id="artwork">'+
     Object.entries(artwork).map(([key,item])=>'<option value="'+key+'" '+(prefs.scene===key?'selected':'')+'>'+item.title+'</option>').join('')+'</select></div>'+
     '<label class="private-option"><input role="switch" id="materials" type="checkbox" '+(prefs.materials!==false?'checked':'')+'>随堂教具</label>'+
-    '<label class="private-option"><input role="switch" id="autoArt" type="checkbox" '+(prefs.autoArt!==false?'checked':'')+'>自动配图 · 另计费</label>'+
+    '<label class="private-option"><input role="switch" id="autoArt" type="checkbox" '+(prefs.autoArt!==false?'checked':'')+'>自动配图 · 可预绘两幕，另计费</label>'+
     '<label class="private-option"><input role="switch" id="still" type="checkbox" '+(prefs.still?'checked':'')+'>暂停背景动效</label></details>'+
     (person?button('notes','私人手记','row','book')+button('journal','教师记忆','row','spark'):'')+
     '<details '+(ready()?'':'open')+'><summary>OpenAI 连接</summary><p>'+esc(status)+'</p>'+configure+
@@ -843,6 +870,7 @@ function start(invitation) {
     },
     onEvent:e => handleVoice(call,e)})
   voice = call
+  if(call.teaching && !byEar)desk.consider(true)
   render()
   call.session.start()
 }
@@ -1096,6 +1124,7 @@ $('sheet').addEventListener('change',event => {
     save('preferences',prefs)
     if(id==='autoArt' && !prefs.autoArt) studio.clearImage()
     if(id==='materials') {
+      if(mode==='home')preparation.cancel()
       if(prefs.materials) desk.consider(true)
       else {desk.reset(true);desk.notify()}
     }
@@ -1129,6 +1158,7 @@ window.addEventListener('pagehide',() => {
   folio.close()
   if (voice && voice.next!=='review') voice.next='leaving'
   voice?.session.dispose()
+  preparation.cancel()
   planning.detach()
   studio.reset()
   practice.invalidate()
@@ -1138,6 +1168,7 @@ window.addEventListener('pagehide',() => {
 })
 render()
 const opened=Promise.all([refresh(),person && journal.reload()])
+opened.then(prepareHome,()=>{})
 
 // iOS may move the visual viewport without resizing the layout viewport.
 if(window.visualViewport) {

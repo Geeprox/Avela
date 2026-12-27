@@ -1,3 +1,4 @@
+import {keepVisual,emptyPreparation} from './visual-fixture.mjs'
 import assert from 'node:assert/strict'
 import {launch} from '../server/app.mjs'
 import {createProvider} from '../server/provider.mjs'
@@ -15,8 +16,9 @@ export async function school() {
   const calls=[]
   const provider=createProvider({fetchImpl:async(url,req)=>{
     const body=JSON.parse(req.body)
-    if (body.text?.format?.name==='avela_visual') return Response.json({output:[{type:'message',role:'assistant',
-      content:[{type:'output_text',text:JSON.stringify({change:'keep',material:null,opportunity:''})}]}]})
+    const prepared=emptyPreparation(body)
+    if(prepared)return prepared
+    if (body.text?.format?.name==='avela_visual') return keepVisual(body)
     calls.push(body.session??body)
     if (body.transport) return Response.json({transport:{sdp:'answer'}})
     let text='My new hobby is sailing.'

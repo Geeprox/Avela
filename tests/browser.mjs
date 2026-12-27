@@ -1,3 +1,4 @@
+import {keepVisual,emptyPreparation} from './visual-fixture.mjs'
 import {asLearner,profiles} from './profiles.mjs'
 import {studioClass} from './a23-stage.mjs'
 // Exercise the shipped classroom with two Chromium peers, no provider access.
@@ -113,8 +114,9 @@ const provider = createProvider({fetchImpl:async (url,request) => {
     assert(body.prompt && !body.image)
     return Response.json({data:[{b64_json:fs.readFileSync(path.join(root,'web/scenes/coast.webp')).toString('base64')}]})
   }
-  if(body.text?.format?.name==='avela_visual') return Response.json({output:[{type:'message',role:'assistant',
-    content:[{type:'output_text',text:JSON.stringify({change:'keep',material:null,opportunity:''})}]}]})
+  const prepared=emptyPreparation(body)
+  if(prepared)return prepared
+  if(body.text?.format?.name==='avela_visual') return keepVisual(body)
   requests.push(body)
   if (url.endsWith('/responses')) return Response.json({output:[{type:'message',role:'assistant',
     content:[{type:'output_text',text:syntheticReply(body)}]}],usage:{input_tokens:20,output_tokens:8}})
@@ -240,7 +242,7 @@ try {
     const close = ()=>page.keyboard.press('Escape')
     async function meet() {
       if(studioOnly || !(turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly))
-        data.studio=await studioClass({page,peer,provider,mobile:mobileOnly && {dir,lock,shots:process.argv.includes('--mobile-preview') && path.join(root,'docs')},preview:process.argv.includes('--a23-preview') && path.join(root,'docs','a23-table.jpg')})
+        data.studio=await studioClass({page,peer,provider,mobile:mobileOnly && {dir,lock,shots:process.argv.includes('--mobile-preview') && path.join(root,'docs')},preview:process.argv.includes('--a25-preview') && path.join(root,'docs','a25-table.jpg')})
       if(studioOnly) return
       if (!listeningOnly && !transitionOnly && !recoveryOnly && !marginOnly) data.turn=await liveTurn({page,peer,provider,
         replyPreview:process.argv.includes('--a22-preview') && path.join(root,'docs','a22-reply.jpg'),

@@ -80,7 +80,7 @@ export function* utterances(messages) {
 // Exact reuse is uncertain evidence, including one spoken phrase split across
 // captions. The timeline of visible words stays local to the open lesson.
 export function printedWords(material) {
-  return [material.title,material.kicker,...material.rows.flatMap(r=>[r.label,r.detail,r.aside])]
+  return [material.title,material.kicker,...material.rows.flatMap(r=>[r.section||'',r.label,r.detail,r.aside])]
     .map(normalize).filter(Boolean)
 }
 export function flagReading(messages,printed) {

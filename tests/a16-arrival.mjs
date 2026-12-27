@@ -35,7 +35,21 @@ export async function arrivalClassroom({page,provider}) {
   const second='She showed me a photo of her garden.'
   const titles=new Map([[goal,'聊聊来访的客人'],[first,'说说偶遇'],[second,'从照片聊起']])
   const reviewed=[],sent=[]
-  const teacher={...provider,async plan({messages},key,signal,context,prior) {
+  let warm=false,printed=0
+  const teacher={...provider,
+    async scenario(body,...args) {
+      if(!warm)return provider.scenario(body,...args)
+      assert(body.warmup && body.memoryRevision!==null && !body.messages.length)
+      return {scenario:{title:'午后的展览',role:'同伴',place:'美术馆',situation:'决定去看哪一场临展。'}}
+    },
+    async visual(body,...args) {
+      if(!warm || body.forecast)return provider.visual(body,...args)
+      assert(body.situation.includes('美术馆'))
+      printed++
+      return {change:'show',material:{layout:'ticket',title:'Gallery pass',kicker:'West Wing',
+        rows:[{label:'Clay works',detail:'Studio B',aside:'15:00'}]},opportunity:''}
+    },
+    async plan({messages},key,signal,context,prior) {
     const text=messages.find(m=>m.role==='user')?.text
     reviewed.push({text,previous:prior.plan?.today?.title})
     return {plan:{assessment:'记下了你想聊的内容。',focus:'试着接一句话',
@@ -149,6 +163,18 @@ export async function arrivalClassroom({page,provider}) {
     assert.deepEqual(sent.slice(1),[first,second].map(text=>({background:true,auto:true,words:[[text,false]]})))
     assert.deepEqual(reviewed,[{text:goal,previous:undefined},{text:first,previous:titles.get(goal)},
       {text:second,previous:titles.get(first)}])
+    warm=true
+    const preview=page.waitForResponse(r=>r.url().endsWith('/api/visual'),{timeout:8000})
+    await reopen()
+    await preview
+    await page.getByText('决定去看哪一场临展。',{exact:true}).waitFor()
+    assert(!await page.getByText('Gallery pass').count())
+    await begin()
+    const chat=page.waitForRequest(r=>r.url().endsWith('/api/chat'))
+    await enter(false)
+    assert.equal((await chat).postDataJSON().desk.material.title,'Gallery pass')
+    await page.getByText('Clay works',{exact:true}).waitFor()
+    assert.equal(printed,1)
   } finally {
     page.off('request',capture)
     await page.goto('about:blank').catch(()=>{})
