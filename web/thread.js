@@ -1,3 +1,4 @@
+import {deliveredNote} from './listening.js'
 import {evidenceMessages,switchLanguage,printedWords,flagReading} from './evidence.js'
 
 const encoder=new TextEncoder()
@@ -148,6 +149,7 @@ export class Thread {
   start = 0
   spokenLanguage = ''
   #offer
+  #recordings=new WeakMap()
   #kept=new WeakSet()
   #shownHints = new WeakMap()
   #printed = new Map()
@@ -259,6 +261,12 @@ export class Thread {
     return !!this.rolePlay && (this.entries.length===this.start || this.entries.at(-1)?.rolePlay!==this.rolePlay)
   }
 
+  heard(value) {
+    const note=deliveredNote(value)
+    const entry=this.entries.at(-1)
+    if(note && entry?.role==='user')this.#recordings.set(entry,note)
+  }
+
   write(role,text,language,offer) {
     this.#offer=role==='assistant' ? offer : undefined
     this.entries.push({role,text,language,...this.rolePlay && {rolePlay:this.rolePlay}})
@@ -279,6 +287,7 @@ export class Thread {
     this.fragments = null
     this.setRolePlay(false)
     this.#shownHints = new WeakMap()
+    this.#recordings = new WeakMap()
     this.#kept = new WeakSet()
     this.#printed.clear()
     this.#exposed=new WeakMap()
@@ -286,7 +295,7 @@ export class Thread {
     this.#cues = new WeakMap()
   }
 
-  fragment({role, delta, start_ms, end_ms}) {
+  fragment({role, delta, start_ms, end_ms},recording) {
     if (this.fragments===null) return
     let update
     this.dismissOffer()
@@ -295,7 +304,7 @@ export class Thread {
     const end = Number.isFinite(end_ms) ? end_ms : start
     const late = start < (this.fragments.at(-1)?.start ?? 0)
     const timed=Number.isFinite(start_ms) && start_ms>=0 && Number.isFinite(end_ms) && end_ms>start_ms
-    this.fragments.push({role,delta,start,end,timed,late,rolePlay:this.rolePlay,exposed:this.#printed.size})
+    this.fragments.push({role,delta,start,end,timed,late,separate:!!recording,rolePlay:this.rolePlay,exposed:this.#printed.size})
     if (late) {
       this.fragments.sort((a,b) => a.start - b.start)
       this.entries.length = this.boundary
@@ -305,7 +314,7 @@ export class Thread {
       const item=this.fragments[i]
       const last = this.entries.at(-1)
       // A pause of 1.5 s starts a new subtitle paragraph for readability only.
-      if (this.entries.length > this.boundary && last.role === item.role && last.rolePlay===item.rolePlay && item.start - last.end < 1500) {
+      if (!item.separate && this.entries.length > this.boundary && last.role === item.role && last.rolePlay===item.rolePlay && item.start - last.end < 1500) {
         const cue=!late && item.role==='user' && item.timed && this.#cues.get(last)
         if (cue && !hasWords.test(last.text) && hasWords.test(item.delta)) update={replyCue:{...cue}}
         last.text += item.delta
@@ -339,6 +348,7 @@ export class Thread {
         this.#carryTurn(item,entry,redrawn)
       }
     }
+    if(!late && role==='user' && recording)this.heard(recording)
     // A late fragment can redraw earlier turns, but must not replay their cues.
     return update
   }
@@ -384,7 +394,10 @@ export class Thread {
     const limits=this.limits()
     const eligibleLesson=(intent==='learn' || reflection && identify) && intent!=='free' &&
       memoryRevision!==null && !limits.privateSession && !limits.noAssessment
-    const shown=eligibleLesson ? this.#withHints(eligible,language) : eligible
+    const shown=eligibleLesson ? this.#withHints(eligible,language).map((part,i)=>{
+      const recording=this.#recordings.get(eligible[i])
+      return recording ? {...part,recording} : part
+    }) : eligible
     const marked=reflection || intent==='learn' ? evidenceMessages({language,messages:shown}) : shown
     if(eligibleLesson && this.#printed.size) {
       const local=marked.map((part,i)=>({...part,exposed:this.#exposed.get(eligible[i])}))
@@ -416,6 +429,8 @@ export class Thread {
             this.#overlapAfter.has(entry)) message.overlapAfter=true
         if (cue && intent==='learn' && eligibleLesson && index>0 && language===entry.language &&
             !contextOnly && hasWords.test(text)) message.cue={...cue}
+        if (eligibleLesson && intent==='learn' && entry.language===language && !contextOnly && shown[index].recording)
+          message.recording=shown[index].recording
         if (possibleRepeat) message.possibleRepeat=true
         if (afterHint && !contextOnly) message.afterHint=true
         if (message.text.trim()) messages.push(message)

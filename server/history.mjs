@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
-import {observedCue,observedOverlapAfter,revisitBasis,voiceCue} from '../web/evidence.js'
+import {observedConditions,observedCue,observedOverlapAfter,revisitBasis,voiceCue} from '../web/evidence.js'
 
 const words=new Intl.Segmenter('zh',{granularity:'word'})
 const supportTypes=['independent','unknown','prompted','imitated']
@@ -18,7 +18,7 @@ function factOf(item,{forHistory=true}={}) {
   if (!['observed','self'].includes(basis) || !short(skill,80) || !short(finding,600)) return
   if ((basis==='observed' || evidence!=='') && !short(evidence,260)) return
   const {source,id,at}=p
-  const fact={basis,skill,finding,evidence,provenance:{id,source,at}}
+  const fact={basis,skill,finding,evidence,provenance:{id,source,at,...observedConditions(item)}}
   const cue=observedCue(item)
   if (cue) fact.provenance.cue=cue
   if (observedOverlapAfter(item)) fact.provenance.overlapAfter=true
@@ -60,17 +60,20 @@ export function cueLabels(query) {
   const captions=/字幕|文字|\b(?:captions?|subtitles?)\b/i.test(query)
   const sound=/声音|播放|\b(?:audio|playback)\b/i.test(query)
   const timing=/重叠|插话|打断|抢话|overlap|interrupt/i.test(query)
-  if (!captions && !sound && !timing) return ()=>''
+  const help=/提示|跟读|示范|复述|hint|repea|imitat/i.test(query)
+  if (!captions && !sound && !timing && !help) return ()=>''
   return item=>{
     const cue=item.provenance?.source==='voice' && voiceCue(item.provenance.cue)
     const after=timing && observedOverlapAfter(item) && '发言重叠 插话 打断 抢话 overlap interrupt'
-    if (!cue) return after || ''
+    const conditions=help && observedConditions(item)
+    const notes=[conditions?.afterHint && '提示 hint',conditions?.possibleRepeat && '示范 复述 跟读 repeat imitated',after]
+    if (!cue) return notes.filter(Boolean).join(' ')
     return [
       captions && cue.text==='available' && '有字幕 文字曾显示 caption captions on subtitle subtitles available',
       captions && cue.text==='hidden' && '字幕关闭 没开字幕 无字幕 caption captions off subtitle subtitles hidden',
       sound && cue.audio==='blocked' && '声音播放受阻 audio playback blocked',
       sound && cue.audio==='signal' && '播放信号 audio signal',
-      timing && cue.overlap && '发言重叠 overlap',after
+      timing && cue.overlap && '发言重叠 overlap',...notes
     ].filter(Boolean).join(' ')
   }
 }

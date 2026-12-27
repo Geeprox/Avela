@@ -68,6 +68,9 @@ export async function transport(url,options,execute=spawn,proxy,measure) {
 
 function studioRequest(url,body) {
   if(url==='https://api.openai.com/v1/images/generations') return true
+  if(url==='https://api.openai.com/v1/chat/completions') {
+    try {return JSON.parse(body)?.model==='gpt-audio-1.5'} catch {return false}
+  }
   if(url!=='https://api.openai.com/v1/responses') return false
   try {return ['avela_scenario','avela_visual'].includes(JSON.parse(body)?.text?.format?.name)}
   catch {return false}

@@ -1,4 +1,4 @@
-import {observedCue,observedOverlapAfter,revisitBasis} from './evidence.js'
+import {observedConditions,observedCue,observedOverlapAfter,revisitBasis} from './evidence.js'
 
 const sources = {
   observed:'课堂表现',
@@ -111,11 +111,15 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
   function evidence(item) {
     const source=item.provenance
     const cue=observedCue(item)
-    const before=cue && [
-      cue.text==='available' && '文字曾显示',
-      cue.text==='hidden' && '字幕关闭',
-      cue.audio==='blocked' && '声音播放受阻',
-      cue.overlap && '发言可能重叠'
+    const conditions=observedConditions(item)
+    const before=[
+      conditions.afterHint && '展开过提示',
+      conditions.possibleRepeat && '与示范或材料同句',
+      conditions.gapBefore && '上文有省略',
+      cue?.text==='available' && '文字曾显示',
+      cue?.text==='hidden' && '字幕关闭',
+      cue?.audio==='blocked' && '声音播放受阻',
+      cue?.overlap && '发言可能重叠'
     ].filter(Boolean).join(' · ')
     const actions=reading || !source?.id ? '' : journalSource(source) ?
       button('journal','管理教师记忆','j-switch','book') :

@@ -50,7 +50,7 @@ function illustration({drawing,rows,title},select) {
 
 // A disposable, single-lesson work surface. Never write a pointer or an AI
 // suggestion into the learner transcript, assessment or long-term memory.
-export function createDesk({api,current,allowed,receipt,update,art,focus,now=()=>performance.now()}) {
+export function createDesk({api,current,allowed,receipt,update,art,focus,listening,now=()=>performance.now()}) {
   const holder=$('material'),paper=$('paper'),open=$('showPaper')
   let material=null,point=null,opportunity='',folded=false
   let pointedAt,standby,highlight,scroll=0
@@ -109,10 +109,12 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,now=()=
     content.className='entries'
     const select=index=>{
       point=point===index?null:index
+      listening?.repoint()
       pointedAt=learner()
       mark()
       pause()
       notify(true)
+      consider(true)
     }
     let group,name
     for(const [index,item] of material.rows.entries()) {
@@ -168,6 +170,7 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,now=()=
     standby=null
   }
   function stop() {
+    listening?.clear()
     pause()
     forget()
     art().discard()
@@ -265,12 +268,14 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,now=()=
     // For an explicit scene the art is already in flight. Start printing
     // directly, without waiting for an additional planning round trip.
     const forecast=!!(material || standby || input.messages.length || !input.situation)
+    const soundVersion=listening?.version()
     const reserve=standby && {brief:standby.brief,title:standby.material?.title,building:!!standby.job}
     try {
       const result=await api('visual',{...input,desk:value(),elapsedSeconds:elapsed(),
-        ...forecast && {forecast,reserve,background:art().background()}},job.signal)
+        ...forecast && {forecast,reserve,background:art().background(),
+          ...listening && {canPrepareClip:true,...listening.facts()}}},job.signal)
       if(epoch!==version || !allowed() || folded)return
-      const {usage,...reply}=result
+      const {usage,sound,...reply}=result
       if(usage)receipt({title:'随堂材料',usage})
       const ahead=validForecast(reply)
       if(!ahead && !validVisual(reply))return
@@ -283,6 +288,7 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,now=()=
       const previous=JSON.stringify(value())
       opportunity=reply.opportunity
       if(ahead) {
+        if(forecast)listening?.direct(sound,soundVersion)
         art().direct(reply.background,()=>version===epoch && fresh(at))
         illuminate(reply.highlight)
       }

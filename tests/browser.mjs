@@ -1,6 +1,7 @@
 import {keepVisual,emptyPreparation} from './visual-fixture.mjs'
 import {asLearner,profiles} from './profiles.mjs'
 import {offlineSamples} from './samples.mjs'
+import {recordingClass} from './a31-recording.mjs'
 import {studioClass} from './a23-stage.mjs'
 // Exercise the shipped classroom with two Chromium peers, no provider access.
 import assert from 'node:assert/strict'
@@ -265,6 +266,8 @@ try {
     async function meet() {
       if(studioOnly || !(turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly))
         data.studio=await studioClass({page,peer,provider,mobile:mobileOnly && {dir,lock,shots:process.argv.includes('--mobile-preview') && path.join(root,'docs')},preview:process.argv.includes('--a25-preview') && path.join(root,'docs','a25-table.jpg')})
+      if(studioOnly || !(turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly))
+        data.recording=await recordingClass({page,provider})
       if(studioOnly) return
       if (!listeningOnly && !transitionOnly && !recoveryOnly && !marginOnly) data.turn=await liveTurn({page,peer,provider,
         replyPreview:process.argv.includes('--a22-preview') && path.join(root,'docs','a22-reply.jpg'),

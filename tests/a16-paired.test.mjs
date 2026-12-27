@@ -205,3 +205,55 @@ test('独立部署的子路径、入口授权、档案隔离与服务重启',asy
     ws.finish()
   }
 })
+
+test('T7/T8 同一学习目标，分别重开两个档案再备课，更正与撤回后旧版本失效',async()=>{
+  const {createMemory}=await import('../server/memory.mjs')
+  const {lessonRecord}=await import('../server/recall.mjs')
+  const {createProvider}=await import('../server/provider.mjs')
+  const ws=workspace('Reopen two learners and verify the evidence used to prepare a new class')
+  const language='英语',goal='旅途中能和陌生人多聊一会'
+  const opts={language,goal,intent:'learn',warmup:true,memoryRevision:0}
+  const sent=[]
+  const teacher=createProvider({fetchImpl:async (url,init)=>{
+    sent.push(JSON.parse(JSON.parse(init.body).input[0].content))
+    const text=JSON.stringify({title:'',place:'',situation:'',role:''})
+    return Response.json({output:[{type:'message',role:'assistant',content:[{type:'output_text',text}]}]})
+  }})
+  const open=(name,run)=>{
+    ws.students.add(name)
+    const home=join(ws.dir,'learners',name)
+    fs.mkdirSync(home,{recursive:true})
+    const db=createMemory(join(home,'teacher.sqlite'))
+    try {return run(db)} finally {db.close()}
+  }
+  const prepare=(name,version=1)=>teacher.scenario({...opts,version},'fixture',null,[],
+    open(name,db=>lessonRecord(db,language,opts)))
+  try {
+    for(const name of ['A','B']) {
+      const assisted=name==='A'
+      const profile=[{basis:'observed',skill:'接话',finding:'问起回程安排',evidence:'How did you get back?',
+        support:assisted?'prompted':'independent',provenance:{id:'reply',at:'2026-01-01',source:'text',...assisted && {afterHint:true}}}]
+      open(name,db=>db.writePlan({language,revision:0,version:0,automatic:true,brief:goal,plan:{profile}}))
+      await prepare(name)
+    }
+    assert(sent[0].observations[0].provenance.afterHint)
+    assert.equal(sent[1].observations[0].support,'independent')
+    const correction='我那时只是在照着便签念'
+    const changed=open('A',db=>db.reviseEvidence({language,id:'reply',correction,revision:0,version:1}))
+    await assert.rejects(prepare('A'),{status:409})
+    await prepare('A',changed.version)
+    assert.equal(sent.at(-1).correction.finding,correction)
+    assert(!JSON.stringify(sent.at(-1)).includes('afterHint'))
+    await prepare('B')
+    assert.deepEqual(sent.at(-1),sent[1])
+    const removed=open('A',db=>db.reviseEvidence({language,revision:0,version:changed.version,
+      id:changed.plan.profile[0].provenance.id}))
+    await assert.rejects(prepare('A',removed.version),{status:409})
+    assert.equal(sent.length,4)
+    assert(!JSON.stringify(open('A',db=>lessonRecord(db,language,opts))).includes(correction))
+    ws.report.status='passed'
+  } finally {
+    if(ws.report.status==='running')ws.report.status='failed'
+    ws.finish()
+  }
+})

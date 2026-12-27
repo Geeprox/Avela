@@ -1,3 +1,5 @@
+import {recordingTool} from './listening.mjs'
+import {voiceNote,deliveredNote} from '../web/listening.js'
 import {checkedDesk,validVisual,validForecast,visualSchema,forecastSchema} from '../web/desk.js'
 
 const shared=`你是现场的美术指导，和正在即兴教学的老师配合。把自己放在参与者眼睛的位置，预判接下来他会自然地看、比较、查找、指给对方看什么。根据处境、当前目标、已交流的事实、本人选择和对话的进展自主安排。把实际需要放在教学形式之前。不强迫看图或做选择。无需物件的普通谈话就留白。不泄露听力答案。
@@ -13,10 +15,17 @@ change：现场已经需要的物件直接 show，包括没有任何可见物件
 background：仅在有明确可视化的虚构空间且允许自动配图时考虑。根据场所、视角、时间、光线和前景预判一个值得提前拍摄的新镜头。show 是当下确实到了新地点，prepare 是可能即将转场，view 用不超过150字描述无字的具体画面，保持空间和光影连续。已有相同画面或正在画就 keep，不要因提及另一个地点、换个说法或练一个词重画。reveal 使用已准备画面，discard 放弃预测，clear 离开情境清空。其他情况 view 为空。没有物件不代表必须换背景。`
 
 const short=(s,n)=>typeof s==='string'?s.trim().slice(0,n):''
+const withSound={...forecastSchema,required:[...forecastSchema.required,'sound'],
+  properties:{...forecastSchema.properties,sound:{anyOf:[
+    {type:'string',enum:['keep','reveal','discard']},recordingTool(true).parameters]}}}
+const soundDirection='\nsound 独立于桌面和背景。根据眼前物件、学员指认、改口与约定，预判换一个人说一小段是否能帮忙。确定有用时给一条虚构语音对象供后台预制，不要泄露隐私。reserveSound 是尚未展示的草稿，合时才用 reveal 递出，过时可 discard 或换稿，keep 表示不动。offeredSound 已递出，不代表听过。无需要就 keep。'
+
 export function visualRequest(body,lesson,model) {
   const ahead=body.forecast===true
+  const sound=ahead && body.canPrepareClip===true && !lesson.comparison
   const {background={},reserve={}}=body
   const input={
+    ...sound && {reserveSound:voiceNote(body.reserveSound),offeredSound:deliveredNote(body.offeredSound)},
     language:lesson.language,goal:lesson.goal.slice(-480),scene:lesson.scene,
     focus:short(body.focus,200),desk:checkedDesk(body.desk),elapsedSeconds:lesson.elapsedSeconds,
     ...ahead?{
@@ -25,13 +34,20 @@ export function visualRequest(body,lesson,model) {
         pending:short(background.pending,480),reserve:short(background.reserve,480)}
     }:{brief:short(body.brief,520)},
     recent:lesson.messages.slice(-12).map(m=>({role:m.role,text:m.text.slice(-360),...m.afterHint&&{afterHint:true}}))}
-  return {model,store:false,instructions:shared+'\n'+(ahead?forecast:compose),input:JSON.stringify(input),
-    reasoning:{effort:model==='gpt-5.6-luna'?'none':'low'},max_output_tokens:ahead?680:3600,
-    text:{format:{type:'json_schema',name:'avela_visual',strict:true,schema:ahead?forecastSchema:visualSchema}}}
+  return {model,store:false,instructions:shared+'\n'+(ahead?forecast:compose)+(sound?soundDirection:''),input:JSON.stringify(input),
+    reasoning:{effort:model==='gpt-5.6-luna'?'none':'low'},max_output_tokens:sound?900:ahead?680:3600,
+    text:{format:{type:'json_schema',name:'avela_visual',strict:true,schema:sound?withSound:ahead?forecastSchema:visualSchema}}}
 }
-export function readVisual(text,ahead=false) {
+export function readVisual(text,ahead=false,canPrepare=false) {
   let result
   try {result=JSON.parse(text)} catch {}
+  if(ahead && canPrepare && result && typeof result==='object') {
+    const {sound,...visual}=result
+    if(validForecast(visual)) {
+      const safe=['keep','reveal','discard'].includes(sound)?sound:voiceNote(sound)
+      return safe?{...visual,sound:safe}:visual
+    }
+  }
   if(!ahead && result?.material?.layout==='canvas' && !validVisual(result)) {
     // The labelled facts may be useful on their own. Never render a partial
     // geometry, permissively parse paths, or pass unvalidated properties along.

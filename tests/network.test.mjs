@@ -48,6 +48,14 @@ test('构思、随堂材料和配图只有在确认没有送达时，才可在�
     await assert.rejects(request(url))
     assert.equal(seen.length,1)
   }
+  const sound='https://api.openai.com/v1/chat/completions'
+  const clip=JSON.stringify({model:'gpt-audio-1.5'})
+  const first=wire([beforeTLS,connected],clip)
+  await first.request(sound)
+  assert.equal(first.seen.length,2)
+  const uploaded=wire([[28,'200 000 10 0.000200 0.500000 0.000000 10.000001'],connected],clip)
+  await assert.rejects(uploaded.request(sound))
+  assert.equal(uploaded.seen.length,1)
   const failed=wire([beforeTLS,refused,connected])
   await assert.rejects(failed.request(images))
   assert.equal(failed.seen.length,2)

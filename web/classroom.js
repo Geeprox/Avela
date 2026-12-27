@@ -4,6 +4,7 @@ import {createScenes,createPreparation} from './scenarios.js'
 import {ico} from './icons.js'
 import {Thread,restrictions,sampleWithGaps} from './thread.js'
 import {createVoice} from './voice.js'
+import {createListening} from './listening.js'
 import {createVoicePicker} from './voice-picker.js'
 import {createTide} from './tide.js'
 import {createCoast} from './coast.js'
@@ -144,6 +145,7 @@ const voicePicker=createVoicePicker({
   initial:restored?.voiceId,api,dialog:$('sheet'),sheet,settings,inCall:()=>!!voice,notice
 })
 function sheet(title,content,panel='') {
+  listening.pause()
   voicePicker.stop()
   $('sheet').querySelector('.voice-back')?.remove()
   currentPanel = panel
@@ -349,7 +351,7 @@ function activity() {
     if (voice.phase === 'active') {
       const seconds = Math.floor((performance.now()-voice.began)/1000)
       clock = [Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':')
-      status = voice.muted ? '已静音' : voice.user ? '正在收音' : voice.assistant ? 'Elena 在说话' : voice.busy ? '正在思考' : '麦克风已开'
+      status = voice.playingNote ? '播放中 · 麦克风静音' : voice.muted ? '已静音' : voice.user ? '正在收音' : voice.assistant ? 'Elena 在说话' : voice.busy ? '正在思考' : '麦克风已开'
     }
   }
   if ($('statusText').textContent !== status) $('statusText').textContent = status || ''
@@ -622,10 +624,46 @@ const practice = createTransfer({
 const teaching = {api,ready,busy:()=>!!(pending || voice),lesson:()=>context(true),
   receipt:entry=>thread.receipts.push(entry),ui:{sheet,button,esc,close,notice,settings,
     resetScene:()=>{comparison=false;studyId=undefined;studio.reset();thread.separate({keepLimits:true});practice.invalidate();journal.invalidate();pending?.abort();voice?.session.end();render()},rerender:()=>renderContent(false)}}
-const desk=createDesk({api,current:()=>context(),receipt:teaching.receipt,art:()=>studio,
+function canOfferClip() {
+  const limits=thread.limits()
+  return mode==='learn' && !comparison && !voice?.byEar && prefs.materials!==false &&
+    !limits.noAssessment && !limits.privateSession
+}
+const recording=$('recording')
+const listening=createListening({
+  make:(clip,signal)=>api('clip',{intent:'learn',clip},signal),
+  guard:value=>{
+    if(!voice)return
+    voice.playingNote=value
+    voice.session.guard(value)
+    activity()
+  },
+  report:note=>{
+    if(voice?.teaching && voice.phase==='active' && canOfferClip())voice.session.inform({recording:note})
+  },
+  render:state=>{
+    recording.hidden=!state
+    if(!state) {recording.replaceChildren();return}
+    const {playing,speaker,pending,failed,played}=state
+    recording.disabled=pending
+    recording.classList.toggle('audible',playing)
+    const action=pending?'准备中':failed?'重试':playing?'暂停':played?'重听':'播放'
+    recording.setAttribute('aria-label',action+' · '+speaker)
+    recording.innerHTML=ico(playing?'pause':'play',15,true)+'<bdi>'+esc(speaker)+'</bdi>'+
+      (failed || pending?'<small>'+action+'</small>':'<span aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>')
+  }
+})
+recording.onclick=()=>{
+  if(canOfferClip()) {
+    stopPreview()
+    void listening.toggle()
+  }
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)listening.pause()})
+const desk=createDesk({api,listening,current:()=>context(),receipt:teaching.receipt,art:()=>studio,
   focus:()=>planning.current()?.plan?.focus?.slice(0,200),
   allowed:()=>ready() && mode==='learn' && prefs.materials!==false && !thread.limits().noAssessment &&
-    !thread.limits().privateSession && !comparison && !voice?.byEar,
+    !thread.limits().privateSession && !comparison && !voice?.byEar && voice?.phase!=='closing',
   update:info=>{
     thread.expose(desk.value().material)
     if(voice?.teaching && voice.phase==='active') voice.session.inform(info)
@@ -633,7 +671,8 @@ const desk=createDesk({api,current:()=>context(),receipt:teaching.receipt,art:()
 })
 function classroomFacts(){
   if(mode!=='learn' || thread.limits().noAssessment) return {}
-  return {elapsedSeconds:desk.elapsed(),...prefs.materials!==false && {desk:desk.value()}}
+  return {elapsedSeconds:desk.elapsed(),...canOfferClip() && {canOfferClip:true,reserveSound:listening.facts().reserveSound},
+    ...prefs.materials!==false && {desk:desk.value()}}
 }
 const studio = createScenes({...teaching,prefs,resetDesk:desk.reset,apply(prepared){
   preparation.cancel()
@@ -801,7 +840,9 @@ function handleVoice(call,event) {
     return
   }
   if (event.type === 'fragment') {
-    const update=thread.fragment(event)
+    const note=event.role==='user' && /[\p{L}\p{N}]/u.test(event.delta) &&
+      !(event.start_ms<thread.fragments?.at(-1)?.start) ? listening.take() : undefined
+    const update=thread.fragment(event,note)
     if (event.role==='user') respectLimits()
     if (update && call.phase==='active' && call.teaching && call.withHistory) call.session.observe(update)
     if (call.phase==='active') desk.consider()
@@ -829,6 +870,7 @@ function handleVoice(call,event) {
   }
   if (event.type === 'state') {
     call.phase = event.value
+    if(call.phase==='closing')desk.stop()
     if (event.value === 'active') {
       thread.dismissOffer()
       call.restore=null
@@ -852,7 +894,7 @@ function handleVoice(call,event) {
     renderContent()
   } else {
     if (event.type === 'media') call.media = true
-    if (event.type === 'speaking') call[event.role] = event.active
+    if (event.type === 'speaking') call[event.role]=event.active
     if (event.type === 'busy') call.busy = event.value
     if (event.type === 'blocked') {
       call.blocked = event.value
@@ -873,7 +915,8 @@ function start(invitation) {
   writing = false
   subtitles=choice
   lastError = ''
-  const params = {...context(),...classroomFacts()}
+  listening.clear()
+  const params = {...context(),...classroomFacts(),canOfferClip:!byEar && canOfferClip()}
   practice.invalidate()
   journal.invalidate()
   thread.beginAudio(params.language)
@@ -891,6 +934,7 @@ function start(invitation) {
       version!==undefined && planning.current()?.version===version
   }
   call.session = createVoice({audio:$('audio'),
+    offerRecording:note=>voice===call && call.phase==='active' && canOfferClip() && listening.offer(note,true),
     onLevels(output,input) {
       if (voice!==call) return
       call.output=output
@@ -973,6 +1017,7 @@ async function send(opening=false) {
   lastError = ''
   if (!opening) {
     thread.write('user',text,language)
+    thread.heard(listening.take())
     const stopping=respectLimits()
     if (stopping) await stopping
     if (request.signal.aborted) {
@@ -990,6 +1035,7 @@ async function send(opening=false) {
     if (request.signal.aborted) throw new Error('Cancelled')
     journal.invalidate(true)
     thread.reply(result,language)
+    if(result.clip && canOfferClip())listening.offer(result.clip)
     desk.consider()
     if (result.usage) thread.receipts.push({title:'文字 · 模型用量',usage:result.usage})
   } catch (err) {

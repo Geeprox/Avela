@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {setImmediate as flush} from 'node:timers/promises'
 import {createVoice} from '../web/voice.js'
 
-async function room(t, lookup) {
+async function room(t, lookup, offerRecording) {
   const sent=[], events=[]
   const mic=Object.assign(new EventTarget(),{stop:t.mock.fn()})
   const stream={getTracks:()=>[mic],getAudioTracks:()=>[mic]}
@@ -21,7 +21,7 @@ async function room(t, lookup) {
     Object.defineProperty(globalThis,name,{configurable:true,value})
     t.after(()=>original ? Object.defineProperty(globalThis,name,original) : delete globalThis[name])
   }
-  const voice=createVoice({audio:{},exchange:async()=>({sdp:'answer'}),onEvent:event=>events.push(event),lookup})
+  const voice=createVoice({audio:{},exchange:async()=>({sdp:'answer'}),onEvent:event=>events.push(event),lookup,offerRecording})
   t.after(()=>voice.dispose())
   await voice.start()
   function emit(event) {
@@ -40,7 +40,7 @@ async function room(t, lookup) {
       done:(type='response.completed',result=response)=>event(type,{response:result})
     }
   }
-  return {voice,mic,sent,events,batch}
+  return {voice,mic,sent,events,batch,emit}
 }
 
 test('Live 只在委托完成后返回匹配的查询结果，重复事件不重查、不重启委托',async t=>{
@@ -171,4 +171,32 @@ test('查询超时不会阻塞交流，迟到的资料不再发送',async t=>{
   pending.resolve({text:'late'})
   await flush()
   assert.equal(sent.length,2)
+})
+
+test('A31 Live offers a recording at most once, honors mute and discards work overtaken by a reply',async t=>{
+  const offer=t.mock.fn(()=>true)
+  const {voice,mic,sent,batch,emit}=await room(t,undefined,offer)
+  const note={speaker:'Driver',line:'Next stop, King Street.',speed:1,voice:'ash'}
+  const args={name:'offer_recording',arguments:JSON.stringify(note)}
+  const first=batch('one')
+  first.call('1','',args)
+  first.call('2','',args)
+  first.done()
+  await flush()
+  assert.equal(offer.mock.callCount(),1)
+  assert.deepEqual(offer.mock.calls[0].arguments,[note])
+  assert.deepEqual(JSON.parse(sent[0].item.output),{offered:true,played:false,ready:'unknown'})
+  const late=batch('two','second')
+  emit({type:'session.input_transcript.delta',delta:'Wait, not that one.'})
+  late.call('3','',args)
+  late.done()
+  await flush()
+  assert.equal(offer.mock.callCount(),1)
+  voice.guard(true)
+  assert.equal(mic.enabled,false)
+  voice.mute(true)
+  voice.guard(false)
+  assert.equal(mic.enabled,false)
+  voice.mute(false)
+  assert.equal(mic.enabled,true)
 })

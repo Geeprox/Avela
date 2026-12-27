@@ -46,7 +46,7 @@ async function recall(item, lookup, signal) {
   return unavailable
 }
 
-export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
+export function createVoice({audio, exchange, onEvent, lookup, onLevels,offerRecording}) {
   const controller = new AbortController()
   const {signal} = controller
   const tasks = new Map()
@@ -87,6 +87,14 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
   let answered = false
   let peer, channel, microphone, remote
   let deadline, meter, muteDeadline
+  let playback=false,learnerRevision=0,previousMute
+  function guard(value) {
+    if(playback===value)return
+    if(value)previousMute=audio.muted
+    playback=value
+    audio.muted=value || previousMute
+    if(state==='active' && microphone)for(const track of microphone.getAudioTracks())track.enabled=!muted && !playback
+  }
   let muted = false, blocked = false, command = 0, pendingMute
 
   function transition(value) {
@@ -108,7 +116,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
       let input = 0, output = 0
       for (const item of stats.values()) {
         if (item.kind !== 'audio' || !(item.audioLevel > 0.02)) continue
-        if (item.type === 'media-source' && !muted) input = item.audioLevel
+        if (item.type === 'media-source' && !muted && !playback) input = item.audioLevel
         if (item.type === 'inbound-rtp' && remote && !blocked && !audio.paused && !audio.muted && audio.volume!==0)
           output = item.audioLevel
       }
@@ -131,6 +139,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
     clearTimeout(meter)
     microphone?.getTracks().forEach(track => track.stop())
     microphone = undefined
+    guard(false)
     if (remote && audio.srcObject === remote) {
       audio.pause()
       audio.srcObject = null
@@ -205,7 +214,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
   function mute(value) {
     if (state !== 'active' || muted === value) return
     muted = value
-    microphone.getAudioTracks().forEach(track => { track.enabled = !muted })
+    microphone.getAudioTracks().forEach(track => { track.enabled = !muted && !playback })
     if (muted) speaking('user', false)
     clearTimeout(muteDeadline)
     pendingMute = 'mic_' + (++command)
@@ -229,8 +238,18 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
     const timer = setTimeout(() => controller.abort(), 5_000)
     const stopped = new Promise(resolve => signal.addEventListener('abort', resolve, {once:true}))
     // The configured backend is sequential. Bound reads even for an unexpected batch.
+    let offered=false
     const reads = task.items.slice(0,8).map(async (item, i) => {
-      outputs[i] = await recall(item, lookup, signal)
+      if(item.name==='offer_recording' && offerRecording && task.revision===learnerRevision && !offered &&
+         (!item.status || item.status==='completed') && typeof item.arguments==='string' && item.arguments.length<=2048) {
+        try {
+          const args=JSON.parse(item.arguments)
+          if(Object.keys(args).length===4 && offerRecording(args)) {
+            offered=true
+            outputs[i]=JSON.stringify({offered:true,played:false,ready:'unknown'})
+          }
+        } catch {}
+      } else outputs[i] = await recall(item, lookup, signal)
     })
     await Promise.race([Promise.all(reads), stopped])
     clearTimeout(timer)
@@ -260,7 +279,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
         responses.add(response)
       }
       task?.controller?.abort()
-      tasks.set(id,{response,items:[]})
+      tasks.set(id,{response,items:[],revision:start?learnerRevision:task?.revision??learnerRevision})
       if (tasks.size === 1 && !task) onEvent({type:'busy',value:true})
       return
     }
@@ -301,7 +320,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
     if (state === 'connecting') {
       if (type === 'session.started') {
         clearTimeout(deadline)
-        for (const track of microphone.getAudioTracks()) track.enabled = !muted
+        for (const track of microphone.getAudioTracks()) track.enabled = !muted && !playback
         transition('active')
         levels()
       } else if (type === 'error') finish('语音服务无法启动，请检查模型设置。')
@@ -321,6 +340,7 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
         const {delta, start_ms, end_ms} = event
         if (typeof delta !== 'string') return
         const role = type === 'session.input_transcript.delta' ? 'user' : 'assistant'
+        if(role==='user' && delta.trim())learnerRevision++
         onEvent({type: 'fragment', role, delta, start_ms, end_ms})
         break
       }
@@ -406,5 +426,5 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
     }
   }
 
-  return {start, mute, end, dispose, resume, inform, observe}
+  return {start, mute, end, dispose, resume, inform, observe,guard}
 }

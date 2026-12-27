@@ -1,3 +1,5 @@
+import {playback} from './listening.js'
+
 // Eligibility only narrows what can be stored. Teaching still sees every selected turn.
 const languages = {
   en:['英语','英文','english'], ja:['日语','日文','日本語','japanese'],
@@ -101,6 +103,9 @@ export function markRepeats(messages) {
         if (key) examples.add(key)
       }
     }
+    for(const part of parts) if(role==='user' && part.recording?.line && ['ended','partial'].includes(part.recording.state)) {
+      examples.add(normalize(part.recording.line))
+    }
     const together=parts.length>1 && role==='user' && examples.has(normalize(texts.at(-1)))
     for (const part of parts) {
       const matched=together || role==='user' && examples.has(normalize(part.text))
@@ -122,6 +127,20 @@ export function voiceCue(value) {
       !['signal','blocked','unknown'].includes(value?.audio) ||
       value.overlap!==undefined && value.overlap!==true) return
   return {text:value.text,audio:value.audio,...value.overlap && {overlap:true}}
+}
+
+// These are conditions of a specific answer, not diagnoses. Missing is unknown.
+export function responseConditions(message) {
+  const recording=playback(message?.recording)
+  return {...recording && {recording},...message?.afterHint===true && {afterHint:true},
+    ...message?.possibleRepeat===true && {possibleRepeat:true},
+    ...message?.gapBefore===true && {gapBefore:true}}
+}
+
+export function observedConditions(item) {
+  const p=item.provenance
+  return item.basis==='observed' && !p?.origin && ['text','voice'].includes(p?.source)
+    ? responseConditions(p) : {}
 }
 
 export function observedCue(item) {
