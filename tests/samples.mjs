@@ -41,7 +41,11 @@ export async function offlineSamples(browser,mobile=false) {
     await page.click('#voiceId')
     await page.waitForFunction(n=>window.readyClips.size===n,liveVoices.length,{timeout:15000})
     await context.setOffline(true)
-    page.on('request',()=>failed.push('offline'))
+    page.on('request',r=>{
+      // Full Chrome can fetch the tab icon after the page has finished loading.
+      if (r.resourceType()==='other' && r.url()===app.origin+'/favicon.svg') return
+      failed.push('offline '+r.resourceType()+' '+new URL(r.url()).pathname)
+    })
     const results=await page.evaluate(async()=>{
       const samples=[]
       const connect=AudioBufferSourceNode.prototype.connect
