@@ -57,6 +57,32 @@ function setup(t, overrides = {}) {
   return {voice, mic, speaker, mediaDevices, audio, peer, channel, receive, track, events, sent, of}
 }
 
+test('Live observations do not create turns, crowd out materials, or retry after a failed update', async t=>{
+  const {voice,receive,of,sent}=setup(t)
+  const cue={replyCue:{text:'hidden',audio:'unknown'}}
+  await voice.start()
+  voice.observe(cue)
+  assert.equal(sent.length,0)
+  receive({type:'session.started'})
+  for (let i=0;i<30;i++) voice.observe(cue)
+  voice.inform({visible:'menu'})
+  assert.deepEqual(sent.map(e=>e.type),['session.thinking.append','session.thinking.append'])
+  assert(sent[0].content.endsWith(JSON.stringify(cue)))
+  assert(sent[1].content.includes('menu'))
+  receive({type:'error',error:{client_event_id:sent[0].event_id}})
+  assert.equal(of('notice').length,0)
+  voice.observe({overlapAfter:true})
+  assert(sent[2].content.endsWith('{"overlapAfter":true}'))
+  receive({type:'session.thinking.appended',client_event_id:sent[2].event_id})
+  voice.observe(cue)
+  assert.equal(sent.length,4)
+  receive({type:'error',error:{client_event_id:sent[1].event_id}})
+  assert.equal(of('notice').length,1)
+  voice.end()
+  voice.observe(cue)
+  assert.equal(sent.at(-1).type,'session.close')
+})
+
 test('waits for session.started and keeps the original timestamped fragments', async t => {
   const {voice, peer, receive, of, sent} = setup(t)
   await voice.start()

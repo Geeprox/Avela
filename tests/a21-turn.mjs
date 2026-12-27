@@ -83,6 +83,7 @@ export async function liveTurn({page,peer,provider,preview,replyPreview}) {
     const clarified='Oh, that one’s on my sister’s windowsill.'
     await send('output',clarified,14500,16600)
     await line(clarified)
+    await peer.waitForFunction(()=>window.desk.some(x=>x.includes('"overlapAfter":true')),null,{timeout:4000})
     await act('text')
     const reply=page.locator('.past.me').filter({hasText:correction})
     assert(await reply.isVisible())

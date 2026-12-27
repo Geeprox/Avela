@@ -801,8 +801,9 @@ function handleVoice(call,event) {
     return
   }
   if (event.type === 'fragment') {
-    thread.fragment(event)
+    const update=thread.fragment(event)
     if (event.role==='user') respectLimits()
+    if (update && call.phase==='active' && call.teaching && call.withHistory) call.session.observe(update)
     if (call.phase==='active') desk.consider()
     journal.invalidate(event.role === 'user')
     renderContent(false)
@@ -985,10 +986,10 @@ async function send(opening=false) {
     const canInviteListening=!!(window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia)
     desk.begin()
     if(!opening || !studio.current()) desk.consider(true)
-    const result = await api('chat',{...context(),...classroomFacts(),opening,canInviteListening,canOfferHint:true},request.signal)
+    const result = await api('chat',{...context(),...classroomFacts(),opening,canInviteListening,canOfferHint:true,canKeepExchange:true},request.signal)
     if (request.signal.aborted) throw new Error('Cancelled')
     journal.invalidate(true)
-    thread.write('assistant',result.text,language,result.offer)
+    thread.reply(result,language)
     desk.consider()
     if (result.usage) thread.receipts.push({title:'文字 · 模型用量',usage:result.usage})
   } catch (err) {

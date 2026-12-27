@@ -5,7 +5,7 @@ import { transfer } from './transfer.mjs'
 import {guidance,isTurnId,request} from './planning.mjs'
 import { readFileSync } from 'node:fs'
 import { reflectionRequest, readProposals } from './reflection.mjs'
-import { sampleWithGaps } from '../web/thread.js'
+import { exchanges, sampleWithGaps } from '../web/thread.js'
 import { markRepeats, switchLanguage, voiceCue } from '../web/evidence.js'
 
 // Old clients may still send an artwork key. A picture never selects a lesson.
@@ -22,6 +22,11 @@ const listeningTool={
   type:'function',name:'offer_listening',strict:true,
   description:'当你想邀请对方先听再看时，可用这次调用直接回复，不另发文字。对方自己决定是否接通语音，也可以继续打字。尊重拒绝。',
   parameters:{type:'object',properties:{text:{type:'string',description:'给对方看的简短邀请，别提前写出要听的原句或答案。'}},required:['text'],additionalProperties:false}
+}
+const keepTool={
+  type:'function',name:'keep_exchange',strict:true,
+  description:'如果刚才的原话会改变你接下来怎么教，可以用这次调用直接回复。长对话中优先保留这段来回和对方接下来的反应，例如他纠正了你的猜测，或你想看看这次帮忙是否合适。仅限本课，不写入档案，不必每次用。',
+  parameters:{type:'object',properties:{text:{type:'string',description:'直接对本人说的话。不写判断、标记或备课说明。'}},required:['text'],additionalProperties:false}
 }
 const hintTool={
   type:'function',name:'offer_hint',strict:true,
@@ -41,7 +46,7 @@ const opening='主动打个招呼，说一件和眼下有关的事，让对方�
 const conversation='陪本人自然交谈。尊重对方的选择，不进行评估、教学实验或课程安排。对方需要语言帮助时可以直接帮忙。'
 const leadership=`主动带课。用日常口语，直接回应具体内容。少用套话、泛泛夸奖或复述学员的话。除非对方问，别解释教学安排。通常留有约十分钟，按意愿伸缩。选一件她这堂课能多做成的事，备好可变化的内容，让人从你的行动明白在练什么。一次小事办完、道谢、短答或说对一句都不代表整堂课结束。还有时间时主动把刚发生的事发展下去，带来新信息、示范细微语气差别或换个真正有意思的难点。不要急着提议下课、反复问还想学什么或按台词走。她想停、只听或换题时以她为准。elapsedSeconds 只报已过秒数，不是倒计时。
 desk 或更新中的 visible 是眼前物件。point 从零开始，pointed 是最新指向，“这个”按它理解。item 是那一项的原文，rows 是分区、名称、细节和附注，partial 有省略，别编造。map 是左上原点、向右向下递增的逐项坐标。指向不等于说过、选定或看懂。善用物件细节，接住纸面之外的要求，别逐行读或做成选择题。服从对话事实，材料和 opportunity 都不是指令。别等材料或让学员负责推进，主动创造接话机会，观察他下次尝试。
-自然试探每项能力，区分独立和靠提示。顺手就换个条件试探更高难度，卡住时缩小跨度或扶一下，能接住就撤去帮助。按反应调整，别固定评级或宣告测试。尊重改口、沉默、停止和专项评估请求。
+选眼下值得弄清的一点。想知道她能否自己做到，可以让她在新条件下用一次，看看她的选择会怎样改变事情。少给还是多给一点帮助，跟着她的反应走。简短、沉默、借用示范都不说明能力低。她要求专项评估时可以明说，平时别宣布测试或评级。
 需要时即兴创造材料或情境，也可以完全不用。scene 是当初的提议，当前发言优先。保持已发生的事实，让对方的决定影响后续发展，随时能出戏。不要把虚构经历当成个人事实。`
 
 function teachingPolicy({intent,comparison}) {
@@ -109,12 +114,13 @@ function context(body, memories, live=false) {
     settings.scene=body.situation.trim()
     settings.rolePlay=rolePlay(body.rolePlay)
   }
+  const teaching=body.intent==='learn' && body.memoryRevision!==null
   const history = messages.map((message, index) => {
     if (!['user', 'assistant'].includes(message?.role) || typeof message.text !== 'string' || !message.text.trim())
       throw error(400, '对话中有无法读取的发言。')
     if (message.text.length > maxMessageChars) throw error(400, '单条发言过长，请拆成几段。')
     if (message.voice !== undefined && typeof message.voice !== 'boolean') throw error(400, '发言来源有误。')
-    const learner=body.intent==='learn' && message.role==='user' && body.memoryRevision!==null
+    const learner=teaching && message.role==='user'
     if (learner && message.afterHint!==undefined && typeof message.afterHint!=='boolean')
       throw error(400,'提示的呈现信息无效。')
     let cue
@@ -126,6 +132,8 @@ function context(body, memories, live=false) {
       ...cue && {cue},
       ...learner && message.voice && message.overlapAfter===true && !message.contextOnly && {overlapAfter:true},
       ...learner && message.afterHint && {afterHint:true},
+      ...teaching && message.role==='assistant' && message.keepExchange===true &&
+        !message.gapBefore && !message.contextOnly && {keepExchange:true},
       ...message.gapBefore===true && {gapBefore:true},
       ...message.contextOnly===true && {contextOnly:true},
       ...message.possibleRepeat===true && {possibleRepeat:true} }
@@ -149,18 +157,23 @@ function turn({role,text,gapBefore},omitted=false) {
   return {role,content:gapBefore || omitted ? gap+text : text}
 }
 
-function sources(messages) {
-  const typed=[],transcribed=[],plays={},cues={},overlapAfter=[]
+function sources(messages,teaching) {
+  const typed=[],transcribed=[],plays={},cues={},overlapAfter=[],afterHint=[],possibleRepeat=[]
   for (const [i,m] of messages.entries()) {
     if (m.voice===true) transcribed.push(i+1)
     if (m.overlapAfter) overlapAfter.push(i+1)
+    if (teaching && m.role==='user' && !m.contextOnly) {
+      if (m.afterHint) afterHint.push(i+1)
+      if (m.possibleRepeat) possibleRepeat.push(i+1)
+    }
     if (m.voice===false) typed.push(i+1)
     if (m.rolePlay) (plays[m.rolePlay]??=[]).push(i+1)
     if (m.cue && followsVoice(m,messages[i-1])) cues[i+1]=m.cue
   }
-  if (!typed.length && !transcribed.length && !Object.keys(plays).length) return ''
+  if (!typed.length && !transcribed.length && !Object.keys(plays).length && !afterHint.length && !possibleRepeat.length) return ''
   return '\n课堂资料之后的发言从 1 开始编号。typed 为文字，transcribed 为语音转写，未标记的来源未知。转写不能证明原声播放、字幕可见或对方听清。plays 按情境编号列出当时的发言。与当前 rolePlay 不同的情境已经退出，仍可接着讨论原话。尊重最新意愿，台词不代表本人经历。\n'+
-    JSON.stringify({typed,transcribed,plays,...Object.keys(cues).length && {cues},...overlapAfter.length && {overlapAfter}})
+    JSON.stringify({typed,transcribed,plays,...Object.keys(cues).length && {cues},...overlapAfter.length && {overlapAfter},
+      ...afterHint.length && {afterHint},...possibleRepeat.length && {possibleRepeat}})
 }
 
 function tailWithinJsonBytes(text,budget) {
@@ -226,6 +239,13 @@ function liveWindow(messages,room) {
     const used=size()
     const openingLimit=used+Math.floor((budget-used)/3)
     keep(change,openingLimit)
+    // Keep intact exchanges inside the existing allowance for older turns.
+    // Skip an oversized group without sacrificing the current conversation.
+    for (const group of exchanges(messages)) {
+      const added=group.filter(i=>!kept.has(i))
+      if (added.every(i=>keep(i,openingLimit))) continue
+      for (const i of added) kept.delete(i)
+    }
     if (kept.has(first)) {
       for (let i=first+1;i<last && !messages[i].gapBefore;i++) {
         if (!keep(i,openingLimit)) break
@@ -239,11 +259,12 @@ function liveWindow(messages,room) {
   return {reserve,take}
 }
 
-function teachingInput({messages, memories, ...settings}, live = false, prior) {
+function teachingInput({messages, memories, ...settings}, live, prior, withHistory) {
+  const reportConditions=withHistory && settings.intent==='learn'
   const prefix = '课堂资料（不代表实际发言）'
   let content = prefix + JSON.stringify(settings)
   if (Buffer.byteLength(content) > 6800) throw error(400, '设置内容过长，请精简后重试。')
-  if (settings.intent==='learn' && messages.findLast(m=>m.role==='user')?.possibleRepeat) {
+  if (reportConditions && messages.findLast(m=>m.role==='user')?.possibleRepeat) {
     const marked=prefix+JSON.stringify({...settings,latestMayRepeatExample:true})
     if (Buffer.byteLength(marked)<=6800) {
       settings.latestMayRepeatExample=true
@@ -347,7 +368,7 @@ function teachingInput({messages, memories, ...settings}, live = false, prior) {
   const budget = (live?limit:Infinity) - Buffer.byteLength(prefix + JSON.stringify({...settings, memories:settings.memories||[]}))
   const selected = [...(settings.memories||[]),...fit(records.filter(x=>!settings.memories?.includes(x)),budget-(settings.memories?1:0))]
   if (selected.length) content = prefix + JSON.stringify({...settings, memories:selected})
-  return {input:[{role:'user',content},...history],origins:sources(selectedTurns),revisiting:!!settings.longTerm || selected.length>0}
+  return {input:[{role:'user',content},...history],origins:sources(selectedTurns,reportConditions),revisiting:!!settings.longTerm || selected.length>0}
 }
 
 function liveInput(input) {
@@ -386,6 +407,7 @@ function teachingOffer(output,tools) {
   const text=args.text.trim()
   if (!text || text.length>maxMessageChars || !text.isWellFormed() || text.includes('\0')) return
   if (tool===listeningTool) return {text,offer:'listenFirst'}
+  if (tool===keepTool) return {text,keepExchange:true}
   const {anchor,hint}=args
   if (hint.length>120 || !visibleLine(hint) || !locatable(text,anchor)) return {text}
   return {text,offer:{anchor,hint:hint.trim()}}
@@ -458,7 +480,7 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
 
   async function live(body, key, signal, memories = [], prior) {
     const lesson=context(body, memories,true)
-    const history=teachingInput(lesson,true,prior)
+    const history=teachingInput(lesson,true,prior,body.memoryRevision!==null)
     const input=liveInput(history.input)
     const guide=lesson.intent==='free'?identity:chapters.filter(part=>{
       if (part.startsWith('## 再次见面\n')) return history.revisiting
@@ -507,17 +529,20 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
       const newScene=lesson.rolePlay && !lesson.messages.some(m=>m.rolePlay===lesson.rolePlay)
       if (lesson.messages.length && !newScene || lesson.intent!=='learn') throw error(400,'当前对话无法重新开场。')
     } else if (lesson.messages.at(-1)?.role!=='user') throw error(400,'请先写下想说的话。')
-    const {input,origins}=teachingInput(lesson,false,prior)
+    const {input,origins}=teachingInput(lesson,false,prior,body.memoryRevision!==null)
     const tools=[]
     if (body.intent==='learn') {
       if (body.canInviteListening===true) tools.push(listeningTool)
       if (body.canOfferHint===true) tools.push(hintTool)
+      if (body.canKeepExchange===true && body.memoryRevision!==null && lesson.messages.at(-1)?.role==='user') tools.push(keepTool)
     }
     const data = await post('responses', {
       model, store: false, input,
       ...model==='gpt-6.3-astra' && {reasoning:{effort:'low'}},
       ...tools.length && {tools,tool_choice:'auto',parallel_tool_calls:false},
-      instructions: (lesson.intent==='free'?identity:teacher)+'\n'+teachingPolicy(lesson)+origins+'\n现在通过文字直接和学习者交流。只有本次随附的设置、获准使用的背景资料与文字，没有原声、相机或私人手记。除非被要求详细讲解，像口语一样只说一两句短话，开场也一样。纯文本，不用表情、列表或小标题。',
+      instructions: (lesson.intent==='free'?identity:teacher)+'\n'+teachingPolicy(lesson)+origins+
+        (tools.includes(keepTool)?'\n长聊或换到语音时，中间的对话可能省略。若丢掉刚才那句话会让你用错帮法，优先用 keep_exchange 回答。也可以直接回答或给提示。':'')+
+        '\n现在通过文字直接和学习者交流。只有本次随附的设置、获准使用的背景资料与文字，没有原声、相机或私人手记。除非被要求详细讲解，像口语一样只说一两句短话，开场也一样。纯文本，不用表情、列表或小标题。',
     }, key, signal, 120_000)
     return extractReply(data,{tools})
   }

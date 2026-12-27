@@ -4,6 +4,35 @@ const encoder=new TextEncoder()
 const gapCost=encoder.encode(',"gapBefore":true').length
 const hasWords=/[\p{L}\p{N}]/u
 
+// Only a preference for keeping original turns together under compression.
+// Never put a synthetic exchange across a gap, a change of role or a missing turn.
+export function* exchanges(messages) {
+  function adjacent(i) {
+    const before=messages[i-1],after=messages[i]
+    return before && after && !after.gapBefore && !before.contextOnly && !after.contextOnly &&
+      before.role!==after.role && before.rolePlay===after.rolePlay
+  }
+  const chosen=[],conditions=[]
+  for (let i=messages.length-1;i>0;i--) {
+    const m=messages[i],before=messages[i-1]
+    if (!adjacent(i)) continue
+    const presented=m.role==='user' && (m.afterHint || m.cue?.audio==='blocked' || m.cue?.overlap)
+    if (m.role==='assistant' && m.keepExchange) chosen.push(i)
+    else if (presented || before.overlapAfter) conditions.push(i)
+  }
+  for (const i of [...chosen,...conditions]) {
+    // A reply to the teacher's intervention can contradict the original guess.
+    const pair=[i-1,i]
+    const lead=messages[i].role==='assistant' && adjacent(i-1)
+    if (adjacent(i+1)) {
+      if (lead) yield [i-2,...pair,i+1]
+      yield [...pair,i+1]
+    }
+    if (lead) yield [i-2,...pair]
+    yield pair
+  }
+}
+
 // Keep original entries and chronology. Byte accounting includes the JSON array.
 export function sampleMessages(messages,{maxItems=128,maxBytes=Infinity,maxChars=Infinity,markGaps=false}={}) {
   if (!messages.length || maxItems<1) return []
@@ -18,14 +47,19 @@ export function sampleMessages(messages,{maxItems=128,maxBytes=Infinity,maxChars
   if (messages.length<=maxItems && totalBytes<=maxBytes && totalChars<=maxChars) return messages
   const selected=new Set()
   let bytes=maxBytes-1, chars=maxChars
-  function include(index) {
-    if (!messages[index] || selected.has(index) || selected.size>=maxItems) return
-    const cost=sizes[index]
-    const size=cost.bytes+(markGaps && index && !messages[index].gapBefore ? gapCost : 0)
-    if (size>bytes || cost.chars>chars) return
+  function include(...indices) {
+    const missing=indices.filter(i=>messages[i] && !selected.has(i))
+    if (selected.size+missing.length>maxItems) return
+    let size=0,length=0
+    for(const i of missing) {
+      size+=sizes[i].bytes+(markGaps && i && !messages[i].gapBefore ? gapCost : 0)
+      length+=sizes[i].chars
+    }
+    if (size>bytes || length>chars) return
     bytes-=size
-    chars-=cost.chars
-    selected.add(index)
+    chars-=length
+    for(const i of missing) selected.add(i)
+    return missing.length>0
   }
   function exchange(index) {
     if (messages[index]?.role==='user' && messages[index-1]?.role==='assistant') index--
@@ -57,6 +91,13 @@ export function sampleMessages(messages,{maxItems=128,maxBytes=Infinity,maxChars
   let start=0, end=messages.length
   const tail=untilHalfSpent()
   while (end && tail()) exchange(--end)
+  // Prefer intact exchanges to arbitrary middle samples. Share the remaining
+  // space with the opening, which can span several interrupted captions.
+  const roomForExchange=untilHalfSpent()
+  for(const group of exchanges(messages)) {
+    if (!roomForExchange()) break
+    include(...group)
+  }
   const opening=untilHalfSpent()
   while (start<end && opening()) exchange(start++)
   // Widest gaps first, keeping a demonstration next to the learner's reply.
@@ -107,6 +148,7 @@ export class Thread {
   start = 0
   spokenLanguage = ''
   #offer
+  #kept=new WeakSet()
   #shownHints = new WeakMap()
   #printed = new Map()
   #exposed = new WeakMap()
@@ -223,6 +265,13 @@ export class Thread {
     if(role==='user') this.#exposed.set(this.entries.at(-1),this.#printed.size)
   }
 
+  reply({text,offer,keepExchange},language) {
+    const previous=this.entries.length>this.start && this.entries.at(-1)
+    this.write('assistant',text,language,offer)
+    if (keepExchange===true && previous?.role==='user' && previous.language===language &&
+        previous.rolePlay===this.rolePlay) this.#kept.add(this.entries.at(-1))
+  }
+
   // Earlier utterances remain visible but cannot re-enter subsequent requests.
   separate({keepLimits=false}={}) {
     this.#limits=keepLimits ? this.limits() : restrictions([])
@@ -230,6 +279,7 @@ export class Thread {
     this.fragments = null
     this.setRolePlay(false)
     this.#shownHints = new WeakMap()
+    this.#kept = new WeakSet()
     this.#printed.clear()
     this.#exposed=new WeakMap()
     this.#turns = new WeakMap()
@@ -238,6 +288,7 @@ export class Thread {
 
   fragment({role, delta, start_ms, end_ms}) {
     if (this.fragments===null) return
+    let update
     this.dismissOffer()
     const previous = this.fragments.at(-1)?.end ?? 0
     const start = Number.isFinite(start_ms) ? start_ms : previous
@@ -255,6 +306,8 @@ export class Thread {
       const last = this.entries.at(-1)
       // A pause of 1.5 s starts a new subtitle paragraph for readability only.
       if (this.entries.length > this.boundary && last.role === item.role && last.rolePlay===item.rolePlay && item.start - last.end < 1500) {
+        const cue=!late && item.role==='user' && item.timed && this.#cues.get(last)
+        if (cue && !hasWords.test(last.text) && hasWords.test(item.delta)) update={replyCue:{...cue}}
         last.text += item.delta
         last.end = item.end
       } else {
@@ -267,13 +320,17 @@ export class Thread {
             const piece=this.fragments[j]
             if (piece.timed && !piece.late && piece.end>item.start && piece.start<item.end && hasWords.test(piece.delta)) {
               this.#overlapAfter.add(last)
+              if (!late) update={overlapAfter:true}
               break
             }
           }
         }
         if (item.role==='user' && i>0 && this.fragments[i-1].role==='assistant') {
           const cue=this.#cueBefore(i,last)
-          if (cue) this.#cues.set(this.entries.at(-1),cue)
+          if (cue) {
+            this.#cues.set(this.entries.at(-1),cue)
+            if (!late && hasWords.test(item.delta)) update={replyCue:{...cue}}
+          }
         }
       }
       if (item.role==='user') {
@@ -282,6 +339,8 @@ export class Thread {
         this.#carryTurn(item,entry,redrawn)
       }
     }
+    // A late fragment can redraw earlier turns, but must not replay their cues.
+    return update
   }
 
   #carryTurn(item,entry,redrawn) {
@@ -351,6 +410,8 @@ export class Thread {
           }
         }
         const cue=this.#cues.get(entry)
+        if (!reflection && eligibleLesson && entry.language===language && !contextOnly &&
+            this.#kept.has(entry)) message.keepExchange=true
         if (eligibleLesson && intent==='learn' && language===entry.language && !contextOnly &&
             this.#overlapAfter.has(entry)) message.overlapAfter=true
         if (cue && intent==='learn' && eligibleLesson && index>0 && language===entry.language &&
