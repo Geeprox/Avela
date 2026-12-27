@@ -18,6 +18,7 @@ const assets = new Map([
   ['/', 'text/html; charset=utf-8'],
   ['/favicon.svg', 'image/svg+xml'],
   ['/classroom.css', 'text/css; charset=utf-8'],
+  ['/studio.css','text/css; charset=utf-8'],
   ['/carriage.css', 'text/css; charset=utf-8'],
   ['/transfer.css', 'text/css; charset=utf-8'],
   ['/learners.css', 'text/css; charset=utf-8'],
@@ -31,7 +32,7 @@ const assets = new Map([
   ['/memory.css', 'text/css; charset=utf-8'],
   ['/scenes/desk.webp','image/webp'],['/scenes/coast.webp','image/webp'],
   ['/scenes/inlet.svg','image/svg+xml'],
-  ...['classroom','tide','coast','folio','spreads','voice','thread','evidence','icons','memory','transfer'].map(name => ['/' + name + '.js','text/javascript; charset=utf-8']),
+  ...['classroom','tide','coast','folio','spreads','voice','thread','evidence','icons','memory','desk','studio','transfer'].map(name => ['/' + name + '.js','text/javascript; charset=utf-8']),
   ...['harbour','train'].flatMap(place => [
     ['/scenes/' + place + '.webp','image/webp'], ['/scenes/' + place + '.mp3','audio/mpeg']
   ])
@@ -62,7 +63,7 @@ async function parse(req) {
 }
 
 export async function launch({port = 0, edge, vault, memoryFile = ':memory:', provider = createProvider({
-  liveModel: process.env.AVELA_LIVE_MODEL, model: process.env.AVELA_TEACHER_MODEL, imageModel:process.env.AVELA_IMAGE_MODEL
+  liveModel: process.env.AVELA_LIVE_MODEL, model: process.env.AVELA_TEACHER_MODEL, imageModel:process.env.AVELA_IMAGE_MODEL, studioModel:process.env.AVELA_STUDIO_MODEL
 })} = {}) {
   vault ??= (await import('./credentials.mjs')).credentials
   const local = library(memoryFile)
@@ -313,7 +314,7 @@ export async function launch({port = 0, edge, vault, memoryFile = ':memory:', pr
         }
       }
       if (route==='/api/connectivity') return json(res,200,await provider.connectivity(abort.signal))
-      if (!['/api/live','/api/chat','/api/reflect','/api/transfer','/api/plan','/api/scenario','/api/check','/api/backdrop'].includes(route)) return fail(404,'没有这项服务。')
+      if (!['/api/live','/api/chat','/api/reflect','/api/transfer','/api/plan','/api/scenario','/api/check','/api/backdrop','/api/visual'].includes(route)) return fail(404,'没有这项服务。')
       if (route === '/api/reflect' && !useMemory) return fail(400,'请先开启教师记忆。')
       if (edge && !['prepare','finish'].includes(phase)) return fail(403,'请更新 Mac 上的 Avela 连接程序。')
       const key = edge ? null : await vault.get()

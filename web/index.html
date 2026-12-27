@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="journey.css">
 <link rel="stylesheet" href="today.css">
 <link rel="stylesheet" href="carriage.css">
+<link rel="stylesheet" href="studio.css">
 </head>
 <body>
 <main id="studio" class="arrival">
@@ -30,9 +31,10 @@
  </div>
  <header>
   <div class="brand"><svg viewBox="0 0 40 40" width="39" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M4 30C12 30 12 8 20 8S28 30 36 30"/><path d="M3 24C10 24 12 12 16 10M37 24C30 24 28 12 24 10M9 33C16 32 16 17 20 17S24 32 31 33M17 32L20 26L23 32"/></g></svg>Avela</div>
-  <nav aria-label="课堂">
-    <button data-act="film" id="film" aria-label="今日课堂" data-icon="frame"><span>今日课堂</span></button>
-    <button data-act="text" id="text" aria-label="对话" data-icon="lines"><span>对话</span></button>
+  <nav aria-label="字幕与学习">
+    <button data-act="captions" id="none" title="收起字幕" aria-label="收起字幕" data-icon="noCaptions"></button>
+    <button data-act="film" id="film" title="电影字幕" aria-label="电影字幕" data-icon="captions"></button>
+    <button data-act="text" id="text" title="对话字幕" aria-label="对话字幕" data-icon="lines"></button>
     <button data-act="plan" aria-label="我的学习" title="我的学习" data-icon="book"><span>我的学习</span></button>
   </nav>
   <div class="tools"><button data-act="language" data-icon="globe" aria-label="切换语言"><span id="language">英语</span></button><button data-act="settings" aria-label="设置" title="设置" data-icon="tune"></button><button id="identity" data-act="learners" title="切换学习者"></button></div>
@@ -41,6 +43,11 @@
    <button id="resume" data-act="resume" data-icon="play" hidden>恢复声音</button>
    <span id="status"><span id="statusText" role="status"></span><span id="elapsed" aria-hidden="true"></span></span>
  </div>
+ <section id="material" aria-labelledby="materialTitle" hidden>
+   <button id="foldPaper" aria-label="收起材料" title="收起材料" data-icon="down"></button>
+   <div id="paper"></div>
+ </section>
+ <button id="showPaper" aria-label="展开材料" title="展开材料" data-icon="frame" hidden></button>
  <div id="content">
    <section id="bookControls" hidden aria-label="随堂本">
     <h2 tabindex="-1">随堂本</h2>
@@ -53,7 +60,6 @@
    </section>
    <div id="history" aria-label="本次对话"></div>
    <article id="moment">
-    <blockquote id="lead" dir="auto" aria-label="Elena"></blockquote>
     <div class="speaker"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span id="speaker">Elena</span><span class="role" id="role">AI 私人教师</span></div>
     <h1 id="line" dir="auto"></h1>
     <p id="marginNote" dir="auto" role="status" aria-atomic="true"></p>

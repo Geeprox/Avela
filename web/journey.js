@@ -243,7 +243,7 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
     return '<details class="j-study" id="study"><summary>比较练法<small>'+label+'</small></summary>'+
       '<h4>'+text(study.question)+'</h4>'+
       detail('主要看',study.check)+detail('额外投入',study.burden)+
-      '<p class="sub">'+(canCompare?'每次课前勾选「本次偏好」里的比较选项才参加。可随时暂停。':'本次不参加比较。')+'</p>'+
+      '<p class="sub">'+(canCompare?'可在「记忆与学习偏好」中参加本次比较，随时可暂停。':'本次不参加比较。')+'</p>'+
       (!proposed?controls:'')+
       '<ul class="j-methods">'+methods.join('')+'</ul>'+(proposed?controls:'')+'</details>'
   }

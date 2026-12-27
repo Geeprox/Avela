@@ -50,7 +50,10 @@ export async function listeningClassroom({page,peer,provider,requests,silent}) {
         }
       })
       await act('meetVoice')
-      await page.getByText('I tried pottery.',{exact:true}).waitFor({timeout:11000})
+      await page.getByText('I tried pottery.',{exact:true}).waitFor({timeout:11000}).catch(async error=>{
+        console.error('Synthetic call',name,await page.locator('#studio').getAttribute('data-subtitles'),await page.locator('#toast').innerText(),await page.locator('#statusText').textContent())
+        throw error
+      })
       if (blocked) await page.locator('#resume').waitFor()
       await send('input','What else did you make?',1100,2180)
       await page.getByText('What else did you make?',{exact:true}).waitFor()
@@ -84,7 +87,7 @@ export async function listeningClassroom({page,peer,provider,requests,silent}) {
         await peer.evaluate(()=>{window.testTeacherSignal=false})
       }
       if (reveal) {
-        await act('captions')
+        await act('film')
         assert(await line.isVisible())
         await act('captions')
       }
@@ -92,7 +95,7 @@ export async function listeningClassroom({page,peer,provider,requests,silent}) {
       await page.waitForFunction(text=>document.querySelector('#line').textContent===text,reply)
       if (book) await page.click('#putAway')
       if (settings) await page.keyboard.press('Escape')
-      if (hidden) await act('captions')
+      if (hidden) await act('film')
       const [response]=await Promise.all([page.waitForResponse(app.origin+'/api/plan'),act('finish')])
       assert.equal(response.status(),200)
       const data=JSON.parse(requests.at(-1).input[0].content)

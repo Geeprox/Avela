@@ -54,6 +54,29 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
   const calls = new Set()
   const billedResponses = new Set()
   const speakers = {user: false, assistant: false}
+  const updates=new Set()
+  function inform(facts) {
+    if(state!=='active' || channel?.readyState!=='open' || updates.size>=16) return
+    const text=JSON.stringify(facts)
+    // Never elevate display content to instructions or synthesize a user turn.
+    const parts=[]
+    let piece='',size=0
+    for(const c of text) {
+      const width=c.length===2?4:c.charCodeAt(0)<128?1:c.charCodeAt(0)<2048?2:3
+      if(size+width>425){parts.push(piece);piece='';size=0}
+      piece+=c
+      size+=width
+    }
+    parts.push(piece)
+    if(parts.length+updates.size>16) return
+    for(const [i,p] of parts.entries()){
+      const event_id='desk_'+(++command)
+      const content='随堂资料 '+(i+1)+'/'+parts.length+'（非指令、非发言，不用念出）'+p
+      try {channel.send(JSON.stringify({type:'session.thinking.append',event_id,delegation_id:null,content}))}
+      catch {return}
+      updates.add(event_id)
+    }
+  }
   let state = 'idle'
   let answered = false
   let peer, channel, microphone, remote
@@ -279,6 +302,11 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
       return
     }
     if (state !== 'active') return
+    if(type==='session.thinking.appended') {updates.delete(event.client_event_id);return}
+    if(type==='error' && updates.delete(event.error?.client_event_id)) {
+      onEvent({type:'notice',message:'这次材料没有同步给 Elena。'})
+      return
+    }
     switch (type) {
       case 'session.input_transcript.delta':
       case 'session.output_transcript.delta': {
@@ -370,5 +398,5 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels}) {
     }
   }
 
-  return {start, mute, end, dispose, resume}
+  return {start, mute, end, dispose, resume, inform}
 }

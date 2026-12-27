@@ -1,3 +1,4 @@
+import {studioClass} from './a23-stage.mjs'
 // Exercise the shipped classroom with two Chromium peers, no provider access.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
@@ -39,7 +40,8 @@ const transitionOnly=process.argv.includes('--transition-only')
 const recoveryOnly=process.argv.includes('--recovery-only')
 const marginOnly=process.argv.includes('--margin-only')
 const turnOnly=process.argv.includes('--turn-only')
-const arrivalOnly=turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly || process.argv.includes('--arrival-only')
+const studioOnly=process.argv.includes('--studio-only')
+const arrivalOnly=studioOnly || turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly || process.argv.includes('--arrival-only')
 const data = {root,tool:'Playwright Chromium '+platform,purpose:'Classroom arrival, continuity, consent, correction and WebRTC',
   reproduce:'node tests/browser.mjs '+process.argv.slice(2).join(' '),created:new Date().toISOString(),status:'running',
   retain:'manifest only; release screenshots in docs',artifacts:'ephemeral Chromium profile, synthetic teacher-fixture.sqlite removed after server close'}
@@ -106,13 +108,14 @@ function localOnly(sdp) {
   return retained.join('\r\n')
 }
 const provider = createProvider({fetchImpl:async (url,request) => {
-  if (url.endsWith('/images/edits')) {
-    assert.equal(request.body.get('store'),'false')
-    assert(request.body.get('image[]') instanceof Blob)
-    assert(request.body.get('prompt').includes('开放日'))
-    return Response.json({data:[{b64_json:fs.readFileSync(path.join(root,'web/scenes/airport.webp')).toString('base64')}]})
-  }
   const body = JSON.parse(request.body)
+  if (url.endsWith('/images/generations')) {
+    assert.equal(body.output_format,'webp')
+    assert(body.prompt && !body.image)
+    return Response.json({data:[{b64_json:fs.readFileSync(path.join(root,'web/scenes/coast.webp')).toString('base64')}]})
+  }
+  if(body.text?.format?.name==='avela_visual') return Response.json({output:[{type:'message',role:'assistant',
+    content:[{type:'output_text',text:JSON.stringify({change:'keep',material:null,opportunity:''})}]}]})
   requests.push(body)
   if (url.endsWith('/responses')) return Response.json({output:[{type:'message',role:'assistant',
     content:[{type:'output_text',text:syntheticReply(body)}]}],usage:{input_tokens:20,output_tokens:8}})
@@ -120,12 +123,17 @@ const provider = createProvider({fetchImpl:async (url,request) => {
   const answer = await peer.evaluate(async sdp=>{
     const pc = window.pc = new RTCPeerConnection()
     window.actions = []
+    window.desk = []
     pc.ondatachannel = ({channel}) => {
       window.channel = channel
       window.send = event => channel.send(JSON.stringify(event))
       channel.onmessage = ({data})=>{
         const event = JSON.parse(data)
         window.actions.push(event.type)
+        if(event.type==='session.thinking.append') {
+          window.desk.push(event.content)
+          window.send({type:'session.thinking.appended',client_event_id:event.event_id})
+        }
         if (event.type==='response.item.create') window.lastLookup=event.item.output
         if (event.type === 'session.close') {
           window.send({type:'session.closed',usage:{seconds:20}})
@@ -227,6 +235,9 @@ try {
     const act = (a,scope='')=>page.locator(scope+' [data-act="'+a+'"]:visible').first().click()
     const close = ()=>page.keyboard.press('Escape')
     async function meet() {
+      if(studioOnly || !(turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly))
+        data.studio=await studioClass({page,peer,provider,preview:process.argv.includes('--a23-preview') && path.join(root,'docs','a23-table.jpg')})
+      if(studioOnly) return
       if (!listeningOnly && !transitionOnly && !recoveryOnly && !marginOnly) data.turn=await liveTurn({page,peer,provider,
         replyPreview:process.argv.includes('--a22-preview') && path.join(root,'docs','a22-reply.jpg'),
         preview:process.argv.includes('--a21-preview') && path.join(root,'docs','a21-turn.jpg')})
@@ -278,9 +289,9 @@ try {
     }
     await act('scene')
     await act('free','#inside')
-    await act('text')
+    await act('write','.actions')
     await page.locator('#draft').waitFor()
-    await act('film')
+    await act('write','#composer')
     await act('listen')
     await page.waitForFunction(()=>document.querySelector('#sample').currentTime > 0)
     await act('translation')
@@ -315,7 +326,7 @@ try {
     await act('captions')
     assert(await page.locator('#line').isHidden())
     assert(await page.locator('#openBook').isHidden())
-    await act('captions')
+    await act('film')
     await page.locator('#openBook').click()
     assert((await page.locator('#folio').innerText()).includes('转写'))
     await act('talk')
@@ -370,7 +381,7 @@ try {
     assert.equal(requests.length,2)
     await act('scene')
     await act('free','#inside')
-    await act('text')
+    await act('write','.actions')
     await page.fill('#draft','<img src=x onerror="alert(1)">')
     await page.locator('#send').click()
     const original=await page.inputValue('#draft')
@@ -416,7 +427,7 @@ try {
   }
   assert.deepEqual(errors,[])
   data.status = 'passed'
-  data.checks = turnOnly ? 'Live reply across pauses, overlapping speech, view changes and hidden captions' : marginOnly ? 'optional teacher hint, draft, disclosure and reply' : recoveryOnly ? 'review recovery, retry, permission and cancellation' : transitionOnly ? 'writing to listening, permission, recovery and disclosure' : listeningOnly ? 'listening conditions through next lesson' : arrivalOnly ? 'Live reply, optional hint, review recovery, voice invitation, listening, context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, writing to listening and back, Live reply, optional hint, notes, receipt, restart'
+  data.checks = studioOnly ? 'Dynamic materials, captions, selection, image failure and handoff' : turnOnly ? 'Live reply across pauses, overlapping speech, view changes and hidden captions' : marginOnly ? 'optional teacher hint, draft, disclosure and reply' : recoveryOnly ? 'review recovery, retry, permission and cancellation' : transitionOnly ? 'writing to listening, permission, recovery and disclosure' : listeningOnly ? 'listening conditions through next lesson' : arrivalOnly ? 'Live reply, optional hint, review recovery, voice invitation, listening, context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, writing to listening and back, Live reply, optional hint, notes, receipt, restart'
 } catch (err) {
   data.status = 'failed'
   if (!browser) console.error(err.stack?.split('\n').filter(s=>s.includes('[err]')).slice(-6).map(s=>s.slice(0,280)))

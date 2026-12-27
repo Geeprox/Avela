@@ -20,6 +20,8 @@ export async function secondVisit({browser,dir,root,record,lock}) {
   const errors = [],payloads=[]
   const provider = createProvider({fetchImpl:async(url,{body})=>{
     const payload = JSON.parse(body)
+    if (payload.text?.format?.name==='avela_visual') return Response.json({output:[{type:'message',role:'assistant',
+      content:[{type:'output_text',text:JSON.stringify({change:'keep',material:null,opportunity:''})}]}]})
     payloads.push(payload)
     assert(url.endsWith('/responses'))
     const name = payload.text?.format?.name
@@ -127,7 +129,7 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     await act('write','#composer')
     await act('finish')
     await act('reset')
-    await act('text')
+    await act('write','.actions')
     await page.fill('#draft','只想聊日常。')
     await page.locator('#send').click()
     await page.check('#privateLesson')

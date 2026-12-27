@@ -11,10 +11,7 @@
 #sheet[data-panel=begin] { width:min(480px,calc(100% - 28px)) }
 #sheet[data-panel=begin] .kicker { font-size:13px; color:var(--gold); letter-spacing:.1em; border-top:1px solid var(--edge); padding-top:21px }
 #sheet[data-panel=begin] summary { cursor:pointer; color:#d2d7cd; font-size:13px; margin-top:16px }
-#sheet[data-panel=begin] .mini { display:flex; gap:9px; align-items:center; font-size:14px }
-#sheet[data-panel=begin] input[type=checkbox] { width:17px; height:17px; accent-color:var(--gold); margin:0 }
 #sheet[data-panel=begin] #firstWords { width:100%; min-height:48px; margin:0 0 17px; font-size:16px; padding:13px 15px; border-radius:15px }
-#sheet[data-panel=begin] .mini { margin-top:16px; color:#e6e5dc }
 #sheet[data-panel=begin] small { display:block; color:#bcc3bc; margin-top:10px; line-height:1.65 }
 #sheet[data-panel=begin] details { margin-top:18px; border-top:1px solid var(--edge) }
 #sheet[data-panel=begin] summary { min-height:26px; font-size:14px }
@@ -45,8 +42,6 @@
 
 #sheet details>summary { cursor:pointer; padding:15px 0; color:#e1ded3; font-size:14px }
 #sheet:is([data-panel=settings],[data-panel=scenes],[data-panel=recap]) details { border-top:1px solid var(--edge) }
-#sheet[data-panel=begin] .preferences-line { display:flex; align-items:center; justify-content:space-between; margin-top:17px; min-height:34px }
-#sheet[data-panel=begin] .preferences-line .quiet { font-size:13px; color:var(--gold); min-height:34px }
 #sheet[data-panel=connect] .private-option small,#sheet #local:empty { display:none }
 #sheet[data-panel=recap] [data-act=reset] { margin:14px 0 20px }
 #sheet[data-panel=recap] .course-note { border:0 }
@@ -83,3 +78,5 @@ body:has(#sheet[open]:is([data-panel=recap],[data-panel=scenes],[data-panel=begi
 #studio:has(.hangup) #assist { visibility:hidden }
 #studio .speaker .role { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #sheet[data-panel=scenes] [data-act=free] { justify-content:flex-start; color:#d5d9d4; min-height:44px; padding-bottom:0 }
+
+#sheet[data-panel=scenes] .artNote {display:block;text-align:center;font-size:12px;color:#c7cbc6;margin:10px 0 18px}

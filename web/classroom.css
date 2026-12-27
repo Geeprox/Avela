@@ -39,26 +39,6 @@ nav button[aria-pressed=true] { background:#f8f4e9; color:#1b221f; box-shadow:0 
 .tools button:first-child { font-size:15px }
 #content { align-self:end; padding:0 var(--side) clamp(12px,5.2vh,68px); display:flex; flex-direction:column; max-height:100%; overflow-y:auto; scrollbar-width:thin; scrollbar-color:#eee4 transparent }
 #moment,#history { width:min(48vw,805px) }
-#lead {
-  margin:0 0 clamp(22px,4vh,43px); position:relative; color:#f5ead9e0;
-  font:italic 400 clamp(21px,2vw,34px)/1.37 var(--serif);
-  text-shadow:0 2px 14px #060f14a8; text-wrap:balance; overflow-wrap:anywhere;
-}
-#lead:empty { display:none }
-#lead:before {
-  content:"“"; position:absolute; inset-inline-end:calc(100% + .14em); top:-.08em;
-  font:400 1.62em/1 var(--serif); color:#ffda97c9;
-}
-#lead:dir(rtl):before { content:"”" }
-#lead.mine:before {
-  content:"我"; top:.56em; inset-inline-end:calc(100% + .75em);
-  font:500 .52em/1.2 system-ui,sans-serif; letter-spacing:.04em;
-}
-#studio:not(.quiet) #lead:not(:empty) { animation:handoff .4s cubic-bezier(.2,.65,.2,1) }
-@keyframes handoff { from { opacity:.55; transform:translateY(8px) } }
-@media(max-width:620px) {
-  #lead { margin-bottom:16px; font-size:18px }
-}
 .speaker { gap:11px; margin-bottom:19px; color:var(--gold); font-weight:600; font-size:13px; letter-spacing:2.8px; text-transform:uppercase }
 .speaker .role { font-size:12px; letter-spacing:1px; color:#e3dfd4b8; font-weight:400; border-left:1px solid #fff4; padding-left:13px; line-height:1 }
 .wave { display:flex; height:20px; align-items:center; gap:3px }
@@ -301,7 +281,6 @@ footer { height:117px }
 #sheet .lineActions { display:flex; gap:20px; color:var(--gold) }
 #sheet .lineActions button { min-height:34px; font-size:14px }
 #sheet .sheetHeader { margin-bottom:12px }
-#sheet .mini { color:#e0dcca; font-size:13px; display:flex; align-items:center; gap:8px }
 #sheet input[type=checkbox] { width:17px; height:17px; accent-color:var(--gold) }
 #sheet .option.active { color:var(--gold) }
 #sheet .option.active small { color:#ffd799 }

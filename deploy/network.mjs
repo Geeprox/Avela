@@ -48,6 +48,8 @@ export async function transport(url,options,execute=spawn,proxy,measure) {
         const ms=value=>Math.round(value*1000)
         measure({tunnel,status,uploaded,tcpMs:ms(tcp),tlsMs:ms(tls),firstByteMs:ms(firstByte),totalMs:ms(total)})
       }
+      if (proxy && code===28 && tunnel===200 && status===0 && uploaded===0 && tls===0 && firstByte===0)
+        return reject(Object.assign(new Error('Handshake timeout'),{code:'AVELA_BEFORE_TLS'}))
       if (refused)
         return reject(Object.assign(new Error('Proxy refused tunnel'),{code:'AVELA_TUNNEL_REFUSED',tunnel}))
       if (code!==0 || status<200 || status>=600) return fail()
@@ -64,16 +66,27 @@ export async function transport(url,options,execute=spawn,proxy,measure) {
   })
 }
 
+function studioRequest(url,body) {
+  if(url==='https://api.openai.com/v1/images/generations') return true
+  if(url!=='https://api.openai.com/v1/responses') return false
+  try {return ['avela_scenario','avela_visual'].includes(JSON.parse(body)?.text?.format?.name)}
+  catch {return false}
+}
 export async function throughProxy(url,options,proxy,{execute,measure}={}) {
   const live=proxy && url==='https://api.openai.com/v1/live/sessions' &&
     options.method==='POST' && typeof options.body==='string'
+  // Retry only known studio requests before a TLS session or payload exists.
+  const studio=proxy && options.method==='POST' && typeof options.body==='string' &&
+    studioRequest(url,options.body)
   for (let attempt=1;;attempt++) {
     options.signal?.throwIfAborted()
     try {
       return await transport(url,options,execute,proxy,measure)
     } catch (error) {
-      if (!live || attempt>=3 || error.code!=='AVELA_TUNNEL_REFUSED' ||
-          ![502,503,504].includes(error.tunnel)) throw error
+      const rejected=error.code==='AVELA_TUNNEL_REFUSED' && [502,503,504].includes(error.tunnel)
+      if (live && attempt<3 && rejected) continue
+      if (studio && attempt<2 && (rejected || error.code==='AVELA_BEFORE_TLS')) continue
+      throw error
     }
   }
 }

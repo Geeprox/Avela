@@ -70,3 +70,8 @@
   .utility button { font-size:12px }
   .utility button svg { width:16px }
 }
+
+#sheet .candidate input {appearance:none; border:1px solid var(--edge); border-radius:100%; padding:0}
+#sheet .candidate input:checked {background:var(--gold); box-shadow:inset 0 0 0 4px #23312f}
+#sheet .candidate:has(:checked) {color:var(--gold)}
+#sheet .private-option input:disabled {opacity:.5}

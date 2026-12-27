@@ -1,4 +1,4 @@
-import {evidenceMessages,switchLanguage} from './evidence.js'
+import {evidenceMessages,switchLanguage,printedWords,flagReading} from './evidence.js'
 
 const encoder=new TextEncoder()
 const gapCost=encoder.encode(',"gapBefore":true').length
@@ -108,6 +108,14 @@ export class Thread {
   spokenLanguage = ''
   #offer
   #shownHints = new WeakMap()
+  #printed = new Map()
+  #exposed = new WeakMap()
+  expose(material) {
+    if(!material) return
+    for(const term of printedWords(material)) {
+      if(!this.#printed.has(term)) this.#printed.set(term,this.#printed.size+1)
+    }
+  }
   #plays = 0
   rolePlay
   #limits = restrictions([])
@@ -212,6 +220,7 @@ export class Thread {
   write(role,text,language,offer) {
     this.#offer=role==='assistant' ? offer : undefined
     this.entries.push({role,text,language,...this.rolePlay && {rolePlay:this.rolePlay}})
+    if(role==='user') this.#exposed.set(this.entries.at(-1),this.#printed.size)
   }
 
   // Earlier utterances remain visible but cannot re-enter subsequent requests.
@@ -221,6 +230,8 @@ export class Thread {
     this.fragments = null
     this.setRolePlay(false)
     this.#shownHints = new WeakMap()
+    this.#printed.clear()
+    this.#exposed=new WeakMap()
     this.#turns = new WeakMap()
     this.#cues = new WeakMap()
   }
@@ -233,7 +244,7 @@ export class Thread {
     const end = Number.isFinite(end_ms) ? end_ms : start
     const late = start < (this.fragments.at(-1)?.start ?? 0)
     const timed=Number.isFinite(start_ms) && start_ms>=0 && Number.isFinite(end_ms) && end_ms>start_ms
-    this.fragments.push({role,delta,start,end,timed,late,rolePlay:this.rolePlay})
+    this.fragments.push({role,delta,start,end,timed,late,rolePlay:this.rolePlay,exposed:this.#printed.size})
     if (late) {
       this.fragments.sort((a,b) => a.start - b.start)
       this.entries.length = this.boundary
@@ -265,7 +276,11 @@ export class Thread {
           if (cue) this.#cues.set(this.entries.at(-1),cue)
         }
       }
-      if (item.role==='user') this.#carryTurn(item,this.entries.at(-1),redrawn)
+      if (item.role==='user') {
+        const entry=this.entries.at(-1)
+        this.#exposed.set(entry,Math.min(item.exposed,this.#exposed.get(entry)??Infinity))
+        this.#carryTurn(item,entry,redrawn)
+      }
     }
   }
 
@@ -312,6 +327,11 @@ export class Thread {
       memoryRevision!==null && !limits.privateSession && !limits.noAssessment
     const shown=eligibleLesson ? this.#withHints(eligible,language) : eligible
     const marked=reflection || intent==='learn' ? evidenceMessages({language,messages:shown}) : shown
+    if(eligibleLesson && this.#printed.size) {
+      const local=marked.map((part,i)=>({...part,exposed:this.#exposed.get(eligible[i])}))
+      flagReading(local,this.#printed)
+      for (const [i,row] of local.entries()) if(row.possibleRepeat) marked[i]={...marked[i],possibleRepeat:true}
+    }
     const messages=[]
     for (const [index,{role,voice,allowed,possibleRepeat,afterHint,shownHint}] of marked.entries()) {
       const entry=eligible[index]

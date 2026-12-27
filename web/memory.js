@@ -106,14 +106,14 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
   function option() {
     if (!snapshot) return '<p class="sub">教师记忆暂不可用，这次先从头聊。</p>'
     if (!paused && lesson().memoryRevision===null)
-      return '<label class="private-option"><input type="checkbox" id="privateLesson" checked disabled><span>本次不记<small>这一段结束前，暂停使用和更新学习记录。</small></span></label>'
+      return '<label class="private-option"><input type="checkbox" role="switch" id="privateLesson" checked disabled><span>本次不记<small>这一段结束前，暂停使用和更新学习记录。</small></span></label>'
     const n = applicable().length
-    return '<label class="private-option"><input type="checkbox" id="privateLesson" '+(paused?'checked':'')+
+    return '<label class="private-option"><input type="checkbox" role="switch" id="privateLesson" '+(paused?'checked':'')+
       '><span>本次不记<small id="privacyHint">'+privacyHint(n)+'</small></span></label>'
   }
   function privacyHint(n) {
     if (paused) return '本次不用历史，也不整理新记忆。'+(prefix==='avela.'?'':' 同时暂停计划。')
-    return n ? '可参考 '+n+' 条已保存的记忆。勾选后从头聊。' : '保存前由你确认。勾选后也不整理建议。'
+    return n ? '可参考 '+n+' 条已保存的记忆。开启后从头聊。' : '开启后暂停整理学习记录。'
   }
 
   function card(x) {
@@ -146,7 +146,7 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
         (canReview()?button('reflect',review?'查看整理':'整理对话','outline','spark'):'')+'</div>':'')+
         (snapshot.items.length ? tabs+(list || '<p class="sub">这门语言还没有记录。</p>') :
           '<p class="journal-empty">可以从一句话开始，比如「我还在想词的时候，先等我一下。」</p>')+
-        '<div class="journal-options"><label class="mini"><input type="checkbox" id="autoReflect" '+(automatic?'checked':'')+'>打开回顾时自动整理</label>'+
+        '<div class="journal-options"><label class="private-option"><input type="checkbox" role="switch" id="autoReflect" '+(automatic?'checked':'')+'>打开回顾时自动整理</label>'+
         '<p class="sub">确认后才会保存。</p></div>')+
       button('notes','私人手记','journal-link','book'))
   }
@@ -172,7 +172,7 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
       (item ? '' : '<label for="kind">我想留下</label><select id="kind"><option value="statement">关于我的事</option><option value="goal">学习目标</option><option value="strategy">有效的教法</option></select>')+
       '<textarea id="memoryText" aria-label="记忆内容" maxlength="600" placeholder="用自己的话写…">'+esc(item?.text || '')+'</textarea>'+
       (item ? '<p class="sub">'+(item.scope==='all'?'适用于所有语言':'仅用于'+esc(item.language))+'</p>' :
-        '<label class="mini"><input type="checkbox" id="shareMemory">其他语言也可以参考</label>')+
+        '<label class="private-option"><input type="checkbox" role="switch" id="shareMemory">其他语言也可以参考</label>')+
       button('storeMemory',item?'保存更正':'让 Elena 记住','primary','check',id || '')+button('journal','取消'))
     $('memoryText').focus()
   }
@@ -203,7 +203,7 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
       return '<label class="candidate"><input type="checkbox" name="proposal" value="'+i+'"><span>'+
         (prior?'<small class="prior">替换原记录 · '+esc(prior.text)+'</small>':'')+card(item)+'</span></label>'
     }).join('')
-    show('值得记住的事','<p>只勾选你认可的内容。没选的建议不会存入档案。</p>'+body+
+    show('值得记住的事','<p>点选要留下的记录。</p>'+body+
       button('acceptReview','记住选中的内容','primary','check')+button('discardReview','这次不保存'))
   }
   async function reflect(background=false) {

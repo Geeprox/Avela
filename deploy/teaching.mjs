@@ -3,8 +3,8 @@ import {macFetch} from './network.mjs'
 import {request} from 'node:https'
 import {createProvider} from '../server/provider.mjs'
 
-export const routes=new Set(['/api/chat','/api/reflect','/api/transfer','/api/live','/api/plan','/api/scenario','/api/check','/api/backdrop','/api/connectivity'])
-export const teacher=createProvider({fetchImpl:macFetch(),liveModel:process.env.AVELA_LIVE_MODEL,model:process.env.AVELA_TEACHER_MODEL,imageModel:process.env.AVELA_IMAGE_MODEL})
+export const routes=new Set(['/api/chat','/api/reflect','/api/transfer','/api/live','/api/plan','/api/scenario','/api/check','/api/backdrop','/api/visual','/api/connectivity'])
+export const teacher=createProvider({fetchImpl:macFetch(),liveModel:process.env.AVELA_LIVE_MODEL,model:process.env.AVELA_TEACHER_MODEL,imageModel:process.env.AVELA_IMAGE_MODEL,studioModel:process.env.AVELA_STUDIO_MODEL})
 
 export function pairedRequest({tls,headers,path,signal},phase,input) {
   return new Promise((resolve,reject)=>{

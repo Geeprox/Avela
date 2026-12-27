@@ -7,7 +7,10 @@ export async function seascape(browser,school,root) {
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(7500)
-  const settings=()=>page.locator('header [data-act=settings]').click()
+  const settings=async()=>{
+    await page.locator('header [data-act=settings]').click()
+    await page.click('#appearance summary')
+  }
   const choose=async name=>{
     await settings()
     await page.selectOption('#artwork',name)

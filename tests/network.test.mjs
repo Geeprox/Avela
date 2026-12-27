@@ -9,7 +9,7 @@ import {EventEmitter} from 'node:events'
 
 const endpoint='https://api.openai.com/v1/live/sessions'
 const proxyAddress='http://127.0.0.1:1234'
-function wire(frames) {
+function wire(frames,payload='private') {
   const seen=[],times=[]
   const execute=(cmd,args,options)=>{
     const attempt=seen.length
@@ -26,12 +26,32 @@ function wire(frames) {
     return process
   }
   const request=(url=endpoint,signal,observe=()=>{})=>throughProxy(
-    url,{method:'POST',body:'private',signal,headers:{Authorization:'Bearer private'}},proxyAddress,
+    url,{method:'POST',body:payload,signal,headers:{Authorization:'Bearer private'}},proxyAddress,
     {execute,measure:info=>{times.push(info);observe()}})
   return {request,seen,times}
 }
 const refused=[56,'503 000 0 0.000212 0.000000 0.000000 5.094104']
 const connected=[0,'200 201 7 0.000321 0.302110 0.725303 0.730141','{"sdp":"private"}']
+
+test('构思、随堂材料和配图只有在确认没有送达时，才可在原代理重连一次',async()=>{
+  const beforeTLS=[28,'200 000 0 0.000200 0.000000 0.000000 10.000001']
+  const images='https://api.openai.com/v1/images/generations'
+  const text='https://api.openai.com/v1/responses'
+  for (const kind of ['avela_visual','avela_scenario','image']) {
+    const {request,seen}=wire([beforeTLS,connected],JSON.stringify({text:{format:{name:kind}}}))
+    await request(kind==='image'?images:text)
+    assert.equal(seen.length,2)
+  }
+  for(const [url,frame] of [[images,[28,'200 000 7 0.000200 0.001000 0.000000 10.000001']],
+    [images,[28,'200 000 0 0.000200 0.001000 0.000000 10.000001']],[text,beforeTLS],[endpoint,beforeTLS]]) {
+    const {request,seen}=wire([frame,connected],'{"input":{"name":"avela_visual"}}')
+    await assert.rejects(request(url))
+    assert.equal(seen.length,1)
+  }
+  const failed=wire([beforeTLS,refused,connected])
+  await assert.rejects(failed.request(images))
+  assert.equal(failed.seen.length,2)
+})
 
 test('a Live session crosses two transient tunnel refusals and one upload over the same proxy',async()=>{
   const {request,seen,times}=wire([refused,refused,connected])

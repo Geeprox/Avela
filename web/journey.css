@@ -187,7 +187,7 @@
 .j-attempt .j-followup p { margin-block:3px }
 .j-attempt button { margin-top:6px }
 #sheet[data-panel=journey] .preferences label[for] { display:block; margin:4px 0 8px }
-#sheet[data-panel=journey] .preferences .mini { margin-block:12px }
+#sheet[data-panel=journey] .preferences .private-option { margin-block:12px }
 #sheet[data-panel=journey] .preferences .primary { margin-top:4px }
 #sheet #courseStatus .j-switch { margin-bottom:8px }
 #sheet #courseStatus .j-switch + .j-switch { margin-inline-start:18px }

@@ -17,6 +17,8 @@ export function simulation() {
   const calls=[]
   const provider=createProvider({fetchImpl:async(url,req)=>{
     const payload=JSON.parse(req.body)
+    if (payload.text?.format?.name==='avela_visual') return Response.json({output:[{type:'message',role:'assistant',
+      content:[{type:'output_text',text:JSON.stringify({change:'keep',material:null,opportunity:''})}]}]})
     calls.push(payload.session??payload)
     if (payload.transport) return Response.json({transport:{sdp:'answer'}})
     const offer=offerReply(payload)

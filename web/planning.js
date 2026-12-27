@@ -80,7 +80,7 @@ export function createPlanning({ui,person,api,lesson,firstReview,ready,busy,rece
       '<label for="brief">学习目标</label>'+
       '<textarea id="brief" maxlength="1200" placeholder="比如，能和邻居聊聊周末">'+esc(record.brief)+'</textarea>'+
       (p?'<p class="sub">更改目标会撤下原计划。</p>':'')+
-      '<label class="mini"><input id="adapt" type="checkbox" '+(record.automatic?'checked':'')+'>课后自动调整课程</label>'+
+      '<label class="private-option"><input role="switch" id="adapt" type="checkbox" '+(record.automatic?'checked':'')+'>课后自动调整课程</label>'+
       button('savePlan','保存','primary')+
       button('designPlan',ready()?(p?'重新备课':'请 Elena 备课'):'保存并连接 OpenAI')+
       (record.brief||p||record.automatic||record.version?button('forgetPlan','清除本语言的记录与课程'):'')+'</details>')
