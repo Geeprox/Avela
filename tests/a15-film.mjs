@@ -21,7 +21,6 @@ export async function film(browser,filename) {
     await page.locator('[data-act=beginClass]:visible').first().click()
     await page.click('[data-act=newLearner]')
     await page.fill('#loginName','Lin')
-    await page.fill('#loginPassword','Synthetic')
     await page.click('[data-act=enterLearner]')
     await page.locator('#studio[data-plan=loaded]').waitFor()
     await page.evaluate(()=>document.fonts.ready)

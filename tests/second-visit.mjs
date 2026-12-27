@@ -1,3 +1,4 @@
+import {asLearner} from './profiles.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,8 +15,9 @@ const proposal = {
 }
 
 export async function secondVisit({browser,dir,root,record,lock}) {
-  const file = path.join(dir,'teacher-fixture.sqlite')
-  assert(!fs.existsSync(file))
+  const base=fs.mkdtempSync(path.join(dir,'reopen-'))
+  const file=path.join(base,'teacher-fixture.sqlite')
+  let id
   const vault = {status:async()=> 'env',get:async()=> 'local-test'}
   const errors = [],payloads=[]
   const provider = createProvider({fetchImpl:async(url,{body})=>{
@@ -59,7 +61,11 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     page.on('pageerror',err=>errors.push(err.message))
     await page.goto(app.url)
     await page.waitForFunction(()=>document.querySelector('#connection')?.textContent==='密钥已配置')
-    await page.waitForFunction(()=>document.querySelector('#studio').dataset.memory === 'ready')
+    await asLearner(page,'Kai')
+    const restored=await page.evaluate(()=>localStorage.getItem('avela.lastLearner'))
+    assert.match(restored,/^[a-f0-9-]{36}$/)
+    id??=restored
+    assert.equal(restored,id)
     await act('scene')
     await act('free','#inside')
   }
@@ -129,6 +135,8 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     await act('write','#composer')
     await act('finish')
     await act('reset')
+    await act('scene')
+    await act('free','#inside')
     await act('write','.actions')
     await page.fill('#draft','只想聊日常。')
     await page.locator('#send').click()
@@ -141,6 +149,8 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     assert.equal(await page.locator('[data-act=reflect]').count(),0)
     assert.equal(payloads.length,beforePrivate+1)
     await act('reset')
+    await act('scene')
+    await act('free','#inside')
     await act('journal')
     await act('forgetMemory')
     await act('confirmForget')
@@ -155,19 +165,24 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     // incur a single analysis call, even after the learner declines a proposal.
     await act('finish','#utility')
     await act('reset')
-    await act('journal')
+    await act('settings','header')
+    await act('journal','#inside')
     await page.check('#autoReflect')
     await close()
-    await act('learners')
-    await act('guest')
+    await act('beginClass')
+    await page.uncheck('#reviewClass')
     await page.fill('#firstWords',lesson)
     await act('meetText')
     await page.locator('#utility [data-act=finish]').waitFor()
     const beforeAuto = payloads.length
     await act('finish','#utility')
+    await page.click('#extras > summary')
+    await page.click('#followup > summary')
+    await page.getByText('本次整理',{exact:true}).click()
     await page.locator('.candidate').first().waitFor()
     await act('discardReview')
     await act('finish','#utility')
+    if(await page.isVisible('#extras > summary')) await page.click('#extras > summary')
     await page.getByText('本次对话',{exact:true}).first().waitFor()
     assert.equal(payloads.length,beforeAuto+1)
     await close()
@@ -253,13 +268,21 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     await page.locator('[data-act=prepareTransfer]').waitFor()
     await act('skipTransfer')
     assert.deepEqual(errors,[])
-    assert.equal(fs.statSync(file).mode & 0o777,0o600)
+    assert.equal(fs.statSync(path.join(base,'learners',id,'teacher.sqlite')).mode & 0o777,0o600)
+    assert(!fs.existsSync(file))
   } finally {
     await stop()
-    if (fs.readFileSync(lock,'utf8') === String(process.pid) && fs.existsSync(file)) {
-      const stat=fs.lstatSync(file)
-      assert(stat.isFile() && stat.nlink===1 && stat.uid===process.getuid())
-      fs.unlinkSync(file)
+    if (fs.readFileSync(lock,'utf8')===String(process.pid) && fs.realpathSync(base)===base) {
+      const student=id && path.join(base,'learners',id)
+      for(const target of [student && path.join(student,'teacher.sqlite'),path.join(base,'learners.sqlite')]) {
+        if(!target || !fs.existsSync(target)) continue
+        const stat=fs.lstatSync(target)
+        assert(stat.isFile() && stat.nlink===1 && stat.uid===process.getuid() && fs.realpathSync(target)===target)
+        fs.unlinkSync(target)
+      }
+      for(const folder of [student,path.join(base,'learners'),base]) {
+        if(folder && fs.existsSync(folder) && !fs.readdirSync(folder).length) fs.rmdirSync(folder)
+      }
     }
     record()
   }

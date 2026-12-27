@@ -1,3 +1,4 @@
+import {asLearner} from './profiles.mjs'
 import assert from 'node:assert/strict'
 import {launch} from '../server/app.mjs'
 import {createProvider} from '../server/provider.mjs'
@@ -33,8 +34,9 @@ export async function marginClass({page,provider,preview}) {
   const line=text=>page.waitForFunction(s=>document.getElementById('line').textContent===s,text)
   async function begin() {
     await page.goto(app.url)
+    await asLearner(page,'Kit')
     await act('beginClass')
-    await act('guest')
+    if(await page.locator('#reviewClass').isVisible()) await page.uncheck('#reviewClass')
     await page.fill('#firstWords',first)
     await act('meetText')
     await line(opening)

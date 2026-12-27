@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
 import {createLearners} from '../server/learners.mjs'
 
 function accounts(t) {
@@ -8,12 +9,12 @@ function accounts(t) {
   return users
 }
 
-test('同一设备上的两位学习者和再次登录的会话分别隔离，名单只含名字',async t=>{
+test('同一设备上的两位学习者和再次选择的会话分别隔离，名单只含名字',async t=>{
   const users = accounts(t)
   assert.deepEqual(users.list(),[])
-  const one = await users.enter({mode:'create',name:'  小\t 云 ',password:'first'})
-  const two = await users.enter({mode:'create',name:'Kai',password:'second'})
-  const again = await users.enter({mode:'login',name:'小 云',password:'first'})
+  const one = await users.enter({mode:'create',name:'  小\t 云 '})
+  const two = await users.enter({mode:'create',name:'Kai'})
+  const again = await users.enter({mode:'select',name:'小 云'})
   assert.deepEqual(users.list(),[{name:'小 云'},{name:'Kai'}])
   assert.notEqual(one.id,two.id)
   assert.equal(again.id,one.id)
@@ -32,11 +33,11 @@ test('同一设备上的两位学习者和再次登录的会话分别隔离，�
   assert.equal(users.resolve(again.token).id,one.id)
 })
 
-test('规范化后重名的并发注册只产生一个档案，未成功一方不能覆盖口令',async t=>{
+test('规范化后重名的并发注册只产生一个档案，未成功一方不能覆盖原档案',async t=>{
   const users = accounts(t)
   const candidates = [
-    {mode:'create',name:'  Ｃａｆé ',password:'first'},
-    {mode:'create',name:'cafe\u0301',password:'second'}
+    {mode:'create',name:'  Ｃａｆé '},
+    {mode:'create',name:'cafe\u0301'}
   ]
   const results = await Promise.allSettled(candidates.map(c=>users.enter(c)))
   const index = results.findIndex(r=>r.status==='fulfilled')
@@ -44,40 +45,42 @@ test('规范化后重名的并发注册只产生一个档案，未成功一方�
   assert.equal(results[1-index].reason.status,409)
   const {id,name} = results[index].value
   assert.deepEqual(users.list(),[{name}])
-  const login = password=>users.enter({mode:'login',name:'CAFÉ',password})
-  assert.equal((await login(candidates[index].password)).id,id)
-  await assert.rejects(login(candidates[1-index].password),{status:401})
+  const owner=await users.enter({mode:'select',name:'CAFÉ'})
+  assert.equal(owner.id,id)
 })
 
-test('失败的登录不泄露账号、口令、已有会话或存储信息',async t=>{
-  const users = accounts(t)
-  const created = await users.enter({mode:'create',name:'Morgan',password:' secret '})
-  const errors = []
-  for (const name of ['Morgan','Other']) {
-    await assert.rejects(users.enter({mode:'login',name,password:'secret'}),err=>{
+test('按稳定编号恢复，失效不会默认选别人或创建档案，退出只使本会话失效',async t=>{
+  const users=accounts(t)
+  const a=await users.enter({mode:'create',name:'Lee'})
+  const b=await users.enter({mode:'create',name:'Kay'})
+  const restored=await users.enter({mode:'resume',id:a.id})
+  assert.equal(restored.id,a.id)
+  assert.notEqual(restored.token,a.token)
+  assert(users.leave(a.token))
+  assert.equal(users.resolve(restored.token).name,'Lee')
+  assert.equal(users.resolve(b.token).name,'Kay')
+  for(const input of [{mode:'select',name:'Other'},{mode:'resume',id:randomUUID()}]) {
+    await assert.rejects(users.enter(input),err=>{
       assert.equal(err.status,401)
-      assert.doesNotMatch(err.message,/Morgan|Other|secret|sqlite/i)
-      assert(!err.message.includes(created.token))
-      errors.push(err.message)
+      assert.doesNotMatch(err.message,/Lee|Kay|Other|sqlite/i)
+      assert(!err.message.includes(restored.token))
       return true
     })
   }
-  assert.equal(errors[0],errors[1])
-  assert.deepEqual(users.list(),[{name:'Morgan'}])
+  assert.equal(users.list().length,2)
 })
 
-test('无效参数和不够四个字符的口令不能建档，关闭后不再签发会话',async t=>{
-  const users = accounts(t)
-  const valid={mode:'create',name:'学习者',password:'口令测试'}
-  const malformed = [{mode:'update'},{name:1},{name:'  '},{name:'a\0b'},
-    {name:'\ud800'},{password:{}},{password:'  '},{password:' 🌙🌙🌙 '}]
-  for (const bad of [null,{},...malformed.map(item=>({...valid,...item}))]) {
+test('无效选择、旧密码输入不建档，关闭后不再签发会话',async t=>{
+  const users=accounts(t)
+  const valid={mode:'create',name:'学习者'}
+  const malformed=[{mode:'update'},{name:1},{name:'  '},{name:'a\0b'},{name:'\ud800'},
+    {password:'unused'},{mode:'resume',id:{}},{mode:'select',name:'x'.repeat(33)}]
+  for(const bad of [null,{},...malformed.map(item=>({...valid,...item}))]) {
     await assert.rejects(users.enter(bad),{status:400})
   }
   assert.deepEqual(users.list(),[])
-  const one = await users.enter(valid)
-  const pending = users.enter({...valid,mode:'login'})
+  const one=await users.enter(valid)
   users.close()
   assert.throws(()=>users.resolve(one.token),{status:401})
-  await assert.rejects(pending,{status:503})
+  await assert.rejects(users.enter(valid),{status:503})
 })

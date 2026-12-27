@@ -23,7 +23,6 @@ export async function switchToVoice({page,provider,requests}) {
     await act('beginClass')
     await act('newLearner')
     await page.fill('#loginName','Finch')
-    await page.fill('#loginPassword','Synthetic')
     await act('enterLearner')
     await page.locator('#studio[data-plan=loaded]').waitFor()
     await act('beginClass')

@@ -1,3 +1,4 @@
+import {asLearner,profiles} from './profiles.mjs'
 import {studioClass} from './a23-stage.mjs'
 // Exercise the shipped classroom with two Chromium peers, no provider access.
 import assert from 'node:assert/strict'
@@ -66,11 +67,8 @@ async function reviewAfterClose(browser,provider,vault) {
     student.setDefaultTimeout(8000)
     student.on('pageerror',err=>errors.push(err.message))
     await student.goto(school.url)
-    await student.locator('[data-act=beginClass]:visible').first().click()
-    await student.locator(create?'[data-act=newLearner]':'[data-act=unlock][data-value=Mo]').click()
-    if (create) await student.fill('#loginName','Mo')
-    await student.fill('#loginPassword','synthetic')
-    await student.locator('[data-act=enterLearner]').click()
+    if (create) await asLearner(student,'Mo')
+    else await student.getByLabel('学习者 · Mo',{exact:true}).waitFor()
     await student.locator('#studio[data-plan=loaded]').waitFor()
     return student
   }
@@ -163,7 +161,7 @@ const provider = createProvider({fetchImpl:async (url,request) => {
 try {
   const require = createRequire(import.meta.url)
   const {chromium} = require(process.env.PLAYWRIGHT_PATH || 'playwright')
-  const classroom = await launch({vault,provider})
+  const classroom = await launch({vault,provider,memoryFile:':memory:'})
   server = classroom.server
   const env = {...process.env,TMPDIR:dir}
   delete env.OPENAI_API_KEY
@@ -173,6 +171,10 @@ try {
     executablePath: process.env.CHROMIUM_PATH || undefined})
   data.profile = fs.readdirSync(dir).some(name=>name.includes('profile'))
   assert(data.profile,'isolated profile missing')
+  if(process.argv.includes('--profiles-only')) {
+    data.profiles=await profiles({browser,dir,lock,preview:process.argv.includes('--profiles-preview') && path.join(root,'docs','a23-profiles.jpg')})
+    data.status='passed'
+  } else {
   const visualOnly=process.argv.includes('--stage-only')
   if (!arrivalOnly && !process.argv.includes('--transfer-only')) data.scene=await seascape(browser,classroom,root)
   if (process.argv.includes('--film')) {
@@ -287,6 +289,7 @@ try {
       if(w===1440) await snap('desktop')
       if(w===390) await snap('mobile')
     }
+    await asLearner(page,'Emil')
     await act('scene')
     await act('free','#inside')
     await act('write','.actions')
@@ -408,6 +411,7 @@ try {
     data.continuity='Closed the classroom before plan completion, logged in from another tab and read back the new plan. Live peer received an approved lookup.'
   }
   if (!arrivalOnly && !visualOnly) {
+    data.profiles=await profiles({browser,dir,lock})
     await secondVisit({browser,dir,root,record,lock})
     data.return = 'Confirmed and corrected a suggestion, restarted service twice, tested privacy, deletion, cross-tab edits and an independent transfer, hint, interruption and delayed response.'
   }
@@ -428,6 +432,7 @@ try {
   assert.deepEqual(errors,[])
   data.status = 'passed'
   data.checks = studioOnly ? 'Dynamic materials, captions, selection, image failure and handoff' : turnOnly ? 'Live reply across pauses, overlapping speech, view changes and hidden captions' : marginOnly ? 'optional teacher hint, draft, disclosure and reply' : recoveryOnly ? 'review recovery, retry, permission and cancellation' : transitionOnly ? 'writing to listening, permission, recovery and disclosure' : listeningOnly ? 'listening conditions through next lesson' : arrivalOnly ? 'Live reply, optional hint, review recovery, voice invitation, listening, context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, writing to listening and back, Live reply, optional hint, notes, receipt, restart'
+  }
 } catch (err) {
   data.status = 'failed'
   if (!browser) console.error(err.stack?.split('\n').filter(s=>s.includes('[err]')).slice(-6).map(s=>s.slice(0,280)))

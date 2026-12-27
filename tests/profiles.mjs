@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import {DatabaseSync} from 'node:sqlite'
+import {randomUUID} from 'node:crypto'
+import {launch} from '../server/app.mjs'
+
+// Exercise the actual picker in isolated test origins. Never use a household registry.
+export async function asLearner(page,name) {
+  const current=page.getByLabel('学习者 · '+name,{exact:true})
+  const act=key=>page.locator('[data-act='+key+']:visible').first().click()
+  await page.locator('#identity[aria-label]').waitFor()
+  if(!await current.count()) {
+    await act('learners')
+    await page.locator('[data-act=newLearner]').waitFor()
+    assert.equal(await page.locator('[data-act=guest],input[type=password]').count(),0)
+    const row=page.locator('[data-act=pickLearner]').filter({hasText:name})
+    if(await row.count()) await row.click()
+    else {
+      await act('newLearner')
+      await page.fill('#loginName',name)
+      assert.equal(await page.locator('input[type=password]').count(),0)
+      await page.locator('#loginName').press('Enter')
+    }
+  }
+  await current.waitFor()
+  await page.locator('#studio[data-plan=loaded]').waitFor()
+}
+
+export async function profiles({browser,dir,lock,preview}) {
+  const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'})
+  const page=await context.newPage()
+  page.setDefaultTimeout(6500)
+  const root=fs.mkdtempSync(path.join(dir,'profiles-'))
+  const registry=path.join(root,'learners.sqlite')
+  const original=randomUUID()
+  const db=new DatabaseSync(registry)
+  db.exec('CREATE TABLE learner(id TEXT PRIMARY KEY, identity TEXT NOT NULL UNIQUE, name TEXT NOT NULL, salt BLOB NOT NULL, verifier BLOB NOT NULL) STRICT')
+  db.prepare("INSERT INTO learner VALUES(?, 'lin', 'Lin', randomblob(16), randomblob(32))").run(original)
+  const old=db.prepare('SELECT * FROM learner').get()
+  db.close()
+  const start=port=>launch({memoryFile:path.join(root,'unused.sqlite'),port,vault:{status:async()=>'env'}})
+  let app=await start(0)
+  const end=async()=>{
+    app.server.closeAllConnections()
+    app.server.close()
+    await app.drained
+  }
+  const ids=new Set([original])
+  const id=p=>p.evaluate(()=>localStorage.getItem('avela.lastLearner'))
+  const ready=async(p,name)=>{
+    await p.getByLabel('学习者 · '+name,{exact:true}).waitFor({timeout:7500})
+    await p.locator('#studio[data-plan=loaded]').waitFor({timeout:7500})
+  }
+  const sends=[]
+  context.on('request',req=>{
+    if(req.url().endsWith('/api/learners/enter')) sends.push(req.postDataJSON())
+  })
+  try {
+    await page.goto(app.url)
+    await asLearner(page,'Lin')
+    assert.equal(await id(page),original)
+    await page.click('[data-act=language]')
+    await page.click('[data-value="日语"]')
+    await page.locator('#studio[data-plan=loaded]').waitFor()
+    const other=await context.newPage()
+    await other.goto(app.url)
+    await ready(other,'Lin')
+    assert.equal(await other.innerText('#language'),'日语')
+    await asLearner(other,'Jun')
+    const second=await id(other)
+    assert.match(second,/^[a-f0-9-]{36}$/)
+    assert.notEqual(original,second)
+    ids.add(second)
+    assert.equal(await other.innerText('#language'),'英语')
+    await ready(page,'Lin')
+    await other.click('#identity')
+    await other.locator('[data-act=newLearner]').waitFor({timeout:6500})
+    assert.equal(await other.locator('.learner-row').count(),2)
+    if(preview) await other.screenshot({path:preview,animations:'disabled',quality:92})
+    await other.close()
+    await page.reload()
+    await ready(page,'Jun')
+    const port=app.server.address().port
+    await end()
+    app=await start(port)
+    await page.goto(app.url)
+    await page.reload()
+    await ready(page,'Jun')
+    assert.equal(await id(page),second)
+    await asLearner(page,'Lin')
+    assert.equal(await page.innerText('#language'),'日语')
+    assert(!sends.some(r=>Object.hasOwn(r,'password')))
+    assert.equal(sends.filter(r=>r.mode==='create').length,1)
+    assert(sends.some(r=>r.mode==='resume' && r.id===second))
+    await page.evaluate(id=>{sessionStorage.removeItem('avela.identity');localStorage.setItem('avela.lastLearner',id)},randomUUID())
+    await page.reload()
+    await page.getByLabel('选择学习者',{exact:true}).waitFor()
+    assert.equal(await id(page),null)
+    assert(!await page.locator('[data-act=guest]').count())
+    const check=new DatabaseSync(registry,{readOnly:true})
+    try {assert.deepEqual(check.prepare('SELECT * FROM learner WHERE id=?').get(original),old)}
+    finally {check.close()}
+    return {legacy:true,restart:true,parallel:true,lostProfile:true}
+  } finally {
+    await context.close()
+    if(app.server.listening) await end()
+    assert.equal(fs.readFileSync(lock,'utf8'),String(process.pid))
+    assert.equal(fs.realpathSync(root),root)
+    for(const f of [registry,...[...ids].map(i=>path.join(root,'learners',i,'teacher.sqlite'))]) {
+      if(!fs.existsSync(f)) continue
+      assert(fs.lstatSync(f).isFile() && fs.realpathSync(f)===f && fs.statSync(f).nlink===1)
+      fs.unlinkSync(f)
+    }
+    for(const f of [...[...ids].map(i=>path.join(root,'learners',i)),path.join(root,'learners'),root])
+      if(fs.existsSync(f) && !fs.readdirSync(f).length) fs.rmdirSync(f)
+  }
+}

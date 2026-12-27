@@ -102,7 +102,6 @@ export async function ordinaryClassroom(browser,root) {
     await act('beginClass')
     await act('newLearner')
     await page.fill('#loginName','Lin')
-    await page.fill('#loginPassword','Synthetic')
     await act('enterLearner')
     await page.locator('#studio[data-plan=loaded]').waitFor()
     for(const text of words) {

@@ -1,3 +1,4 @@
+import {asLearner} from './profiles.mjs'
 import {launch} from '../server/app.mjs'
 import assert from 'node:assert/strict'
 
@@ -36,7 +37,7 @@ export async function studioClass({page,peer,provider,preview}) {
   const act=action=>page.locator('[data-act='+action+']:visible').first().click()
   try {
     await page.goto(app.url)
-    await page.locator('#studio[data-memory=ready]').waitFor()
+    await asLearner(page,'Sam')
     await page.setViewportSize({width:1440,height:900})
     await act('scene')
     await act('free')

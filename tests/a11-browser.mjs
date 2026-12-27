@@ -48,7 +48,6 @@ export async function comparisonClassroom(browser,root) {
     await act('beginClass')
     await act('newLearner')
     await page.fill('#loginName','Lin')
-    await page.fill('#loginPassword','Synthetic')
     await act('enterLearner')
     await page.locator('#studio[data-plan=loaded]').waitFor()
     await teach('我想听听有什么合适的练法。')

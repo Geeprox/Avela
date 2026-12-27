@@ -9,7 +9,7 @@ import {createCoast} from './coast.js'
 import {createFolio} from './folio.js'
 import {createTransfer} from './transfer.js'
 import {createJournal} from './memory.js'
-import {identityMenu,storedSession,enterSession} from './learners.js'
+import {identityMenu,restoreLearner,expiredSession} from './learners.js'
 
 const $ = id => document.getElementById(id)
 const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -45,13 +45,14 @@ try {
     }
   }
 } catch {}
-const session=storedSession()
-const person=session ? await api('learners/current').catch(err=>{
-  if(err.status===401) enterSession()
+let session
+const restored=await restoreLearner(api).catch(()=>{
   document.getElementById('line').textContent='暂时无法打开你的档案，请刷新重试。'
-  throw err
-}) : null
-const prefix = person ? 'avela.'+person.id+'.' : 'avela.'
+  return null
+})
+session=restored?.token
+const person=restored && {id:restored.id,name:restored.name}
+const prefix=person?'avela.'+person.id+'.':'avela.setup.'
 function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(prefix + key)) ?? fallback }
   catch { return fallback }
@@ -100,7 +101,7 @@ async function api(path, body = {}, signal) {
   if (!response.ok) {
     if (response.status===401 && session && !path.startsWith('learners/')) {
       const current = await api('learners/current').catch(e=>e.status===401 ? null : true)
-      if (!current) enterSession()
+      if (!current) expiredSession()
     }
     if (response.status === 409 && ['live','chat','transfer'].includes(path)) journal.reload()
     throw Object.assign(new Error('Request failed'), {safeMessage:data.error,status:response.status})
@@ -152,7 +153,7 @@ function arrival() {
   $('translation').textContent=loading?'正在打开你的课堂…':
     plan?.today?.why || plan?.focus || '我们慢慢聊。中文、'+prefs.language+'都可以。'
   const start=button('beginClass',loading?'读取进度…':plan?'继续学习':'和 Elena 见面','join','mic')
-  return start+button('scene','更多方式','casual','lines')
+  return person?start+button('scene','更多方式','casual','lines'):start
 }
 function goFree() {
   if (busyClass()) return
@@ -166,9 +167,9 @@ function goFree() {
   setSubtitles('film')
 }
 function busyClass() {return !!(pending || voice)}
-async function beginClass(guest=false) {
+async function beginClass() {
   if (busyClass()) return
-  if (!person && !guest) return actions.learners()
+  if (!person) return actions.learners()
   if (account.key==='checking' || !$('studio').dataset.memory) await opened
   if (!ready()) return settings()
   if (planning.pending()) return planning.actions.plan()
@@ -183,7 +184,7 @@ async function beginClass(guest=false) {
     '<label class="private-option"><input type="checkbox" role="switch" id="comparison">'+(study?'这次继续比较练法':'想听听 Elena 的练法提议')+'</label>'+
     '<small>'+(study?esc(study.question)+'　可随时停止。':'先商量做法与投入，由你决定是否参加。')+'</small>'
   sheet('和 Elena 见面',
-    '<p class="kicker">'+esc(person?.name || '访客')+'　·　'+esc(prefs.language)+'</p>'+
+    '<p class="kicker">'+esc(person.name)+'　·　'+esc(prefs.language)+'</p>'+
     (thread.entries.length?'<p class="sub">开始后会清空当前对话。</p>':'')+
     '<input id="firstWords" aria-label="先告诉 Elena" placeholder="想先说点什么？可留空" maxlength="1200">'+
     button('meetVoice','接通语音','primary','mic')+button('meetText','用文字开始','outline','keyboard')+
@@ -651,7 +652,7 @@ function settings() {
     '<label class="private-option"><input role="switch" id="materials" type="checkbox" '+(prefs.materials!==false?'checked':'')+'>随堂教具</label>'+
     '<label class="private-option"><input role="switch" id="autoArt" type="checkbox" '+(prefs.autoArt!==false?'checked':'')+'>自动配图 · 另计费</label>'+
     '<label class="private-option"><input role="switch" id="still" type="checkbox" '+(prefs.still?'checked':'')+'>暂停背景动效</label></details>'+
-    button('notes','私人手记','row','book')+button('journal','教师记忆','row','spark')+
+    (person?button('notes','私人手记','row','book')+button('journal','教师记忆','row','spark'):'')+
     '<details '+(ready()?'':'open')+'><summary>OpenAI 连接</summary><p>'+esc(status)+'</p>'+configure+
     '<p class="sub">'+esc(account.models.live || '')+'　'+esc(account.models.teacher || '')+'</p>'+
     (ready()?button('check','检查模型访问'):'')+button('refresh','更新状态')+'</details>'+
@@ -942,7 +943,7 @@ async function send(opening=false) {
 }
 
 const actions = {
-  ...identityMenu({ui:{sheet,button,esc,close},api,person,stop(){
+  ...identityMenu({ui:{sheet,button,esc,close},api,person,unfinished:()=>!!(busyClass() || $('draft').value.trim()),stop(){
     planning.cancel()
     studio.reset()
     pending?.abort()
@@ -968,7 +969,7 @@ const actions = {
       target.textContent='Live · '+live+'　教师 · '+teacher+'。这里只检查模型信息，实际通话需另行接通。'
     } catch (err) {target.textContent=reason(err)} finally {trigger.disabled=false}
   },
-  free:goFree,guest:()=>beginClass(true),
+  free:goFree,
   stopComparison:()=>stopComparison(),
   retryOpening:()=>send(true),meetVoice:()=>enterClass(true),meetText:()=>enterClass(false),
   close, settings, talk:()=>talk(), start, write:toggleWriting, goal:chooseGoal,
@@ -1069,6 +1070,7 @@ document.addEventListener('click',event => {
   const control = event.target.closest('button[data-act]')
   if (!control || control.disabled) return
   $('toast').classList.remove('show')
+  if(!person && ['scene','free','talk','write','journal','notes','plan'].includes(control.dataset.act)) return actions.learners()
   actions[control.dataset.act]?.(control.dataset.value)
 })
 $('sheet').addEventListener('change',event => {
@@ -1135,4 +1137,4 @@ window.addEventListener('pagehide',() => {
   stopPreview()
 })
 render()
-const opened=Promise.all([refresh(),journal.reload()])
+const opened=Promise.all([refresh(),person && journal.reload()])

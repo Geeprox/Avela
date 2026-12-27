@@ -57,7 +57,6 @@ async function exercise({page,provider},problem) {
     await act('beginClass')
     await act('newLearner')
     await page.fill('#loginName','Avery')
-    await page.fill('#loginPassword','Synthetic')
     await act('enterLearner')
     await page.locator('#studio[data-plan=loaded]').waitFor()
     await begin(request)

@@ -27,7 +27,7 @@ async function setup(t) {
     return r.json()
   }
   async function login(name,mode='create'){
-    const {token}=await send('learners/enter',{mode,name,password:'synthetic'})
+    const {token}=await send('learners/enter',{mode,name})
     return {learnerSession:token,language:'英语'}
   }
   const a=await login('one')
@@ -42,7 +42,7 @@ test('T7 关页不终止已受理的自动备课，重登可查状态、读回�
   const serverSignal=await started
   client.abort()
   await assert.rejects(pending,{name:'AbortError'})
-  const again=await login('one','login')
+  const again=await login('one','select')
   assert.equal(serverSignal.aborted,false)
   const before=await send('plan/read',again)
   assert.equal(before.review?.operation,params.operation)
@@ -72,7 +72,7 @@ test('T8 明确停止后，迟到的自动备课不能写回含本次信息的�
 for (const op of ['plan/forget','learners/leave','memory/commit']) {
   test('T8 '+op+' 使旧的整理失效，不留给下次登录也不能迟到写回',async t=>{
     const {a,params,send,login,started,finish}=await setup(t)
-    const again=await login('one','login')
+    const again=await login('one','select')
     const pending=send('plan',params,409)
     const signal=await started
     if (op==='plan/forget') await send(op,{...a,version:1,memoryRevision:0})

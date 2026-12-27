@@ -22,13 +22,13 @@ async function setup(t) {
     return r.json()
   }
   async function enter(name) {
-    const {token}=await send('learners/enter',{mode:'create',name,password:'fake-password'})
+    const {token}=await send('learners/enter',{mode:'create',name})
     return {learnerSession:token,language:'英语',memoryRevision:0}
   }
   return {calls,send,provider,enter}
 }
 
-test('同一浏览器使用不同的教师资料。私人课和其他语言不会带出原计划，身份与口令不进模型',async t=>{
+test('同一浏览器使用不同的教师资料。私人课和其他语言不会带出原计划，身份与会话不进模型',async t=>{
   const {calls,send,enter}=await setup(t)
   const a=await enter('Study-One'),b=await enter('Study-Two')
   const brief='museum-conversation-private'
@@ -50,7 +50,7 @@ test('同一浏览器使用不同的教师资料。私人课和其他语言不�
   await send('plan/read',{},403)
   await send('learners/leave',a)
   await send('plan/read',a,401)
-  for (const secret of ['Study-One','Study-Two',a.learnerSession,b.learnerSession,'fake-password'])
+  for (const secret of ['Study-One','Study-Two',a.learnerSession,b.learnerSession])
     assert(!JSON.stringify(calls).includes(secret))
 })
 

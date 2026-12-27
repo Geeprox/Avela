@@ -46,7 +46,6 @@ export async function sceneContinuity({page,provider,requests}) {
     await act('beginClass')
     await act('newLearner')
     await page.fill('#loginName','Juniper')
-    await page.fill('#loginPassword','Synthetic')
     await act('enterLearner')
     await page.locator('#studio[data-plan=loaded]').waitFor()
     const goal='我想用英语商量代取。'

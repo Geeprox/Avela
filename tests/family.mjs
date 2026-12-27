@@ -36,7 +36,6 @@ export async function family({page,peer,act,close,viewport,snap,requests}) {
     await act(from)
     await act('newLearner')
     await page.fill('#loginName',name)
-    await page.fill('#loginPassword','demo-'+name)
     await act('enterLearner')
     await page.getByLabel('学习者 · '+name).waitFor()
     await page.locator('#studio[data-memory=ready]').waitFor()
@@ -108,9 +107,7 @@ export async function family({page,peer,act,close,viewport,snap,requests}) {
   await act('clearScene')
   assert.equal(await page.locator('#generated').count(),0)
   await act('learners')
-  await page.locator('[data-act=unlock][data-value=Lin]').click()
-  await page.fill('#loginPassword','demo-Lin')
-  await act('enterLearner')
+  await page.locator('[data-act=pickLearner][data-value=Lin]').click()
   await page.getByLabel('学习者 · Lin').waitFor()
   await page.locator('#studio[data-memory=ready]').waitFor()
   await act('plan','nav')
@@ -121,13 +118,13 @@ export async function family({page,peer,act,close,viewport,snap,requests}) {
   await act('notes','#inside')
   assert((await page.innerText('#inside')).includes('private-note-1'))
   await close()
-  await act('learners')
-  await act('logout')
-  await page.getByLabel('学习者 · 访客').waitFor()
+  await page.reload()
+  await page.getByLabel('学习者 · Lin',{exact:true}).waitFor()
+  assert(!await page.locator('input[type=password],[data-act=guest]').count())
 
   // First meeting without writing a brief or picking a scene, then a new Live lesson.
   const counter=requests.length
-  await enter('Jo','beginClass')
+  await enter('Jo')
   await page.locator('#studio[data-plan=loaded]').waitFor()
   await act('beginClass')
   assert.doesNotMatch(await page.innerText('#inside'),/摸底|先选情境/)
@@ -352,14 +349,14 @@ export async function restartFamily({dir,lock}) {
   }
   try {
     await run()
-    const input={name:'测试用户',password:'合成口令'}
+    const input={name:'测试用户'}
     account=await send('learners/enter',{...input,mode:'create'})
     const shared={learnerSession:account.token,language:'英语'}
     await send('plan/save',{...shared,memoryRevision:0,version:0,brief:'旅途聊天',automatic:true})
     await stop()
     await run()
     await send('plan/read',shared,401)
-    const again=await send('learners/enter',{...input,mode:'login'})
+    const again=await send('learners/enter',{...input,mode:'select'})
     assert.equal(again.id,account.id)
     assert.equal((await send('plan/read',{...shared,learnerSession:again.token})).brief,'旅途聊天')
     await stop()
@@ -370,7 +367,7 @@ export async function restartFamily({dir,lock}) {
       assert.equal(resp.status,status,path)
       return resp.json()
     }
-    const identity=await post('/api/learners/enter',{...input,mode:'login'})
+    const identity=await post('/api/learners/enter',{...input,mode:'select'})
     const ctx={...shared,learnerSession:identity.token,memoryRevision:0,version:1}
     await post('/api/plan',ctx,null,403)
     const invoke=(path,lesson,provider)=>teach({
@@ -383,7 +380,7 @@ export async function restartFamily({dir,lock}) {
     const first={...ctx,language:'日语',version:0,intent:'learn',auto:true,background:true,firstReview:true,
       operation:crypto.randomUUID(),messages:[{role:'user',voice:false,text:'我想听懂邻居的问候。'}]}
     const firstResult=await invoke('/api/plan',first,{plan:async()=>{
-      const other=await post('/api/learners/enter',{...input,mode:'login'})
+      const other=await post('/api/learners/enter',{...input,mode:'select'})
       const mismatched={...first,learnerSession:other.token,plan:{focus:'过期请求'}}
       await post('/api/plan',mismatched,'finish',409)
       const before=await post('/api/plan/read',first)
@@ -448,7 +445,7 @@ export async function restartFamily({dir,lock}) {
     assert.equal(newPlan.record.version,4)
     await stop()
     await run(true)
-    const returning=await post('/api/learners/enter',{...input,mode:'login'})
+    const returning=await post('/api/learners/enter',{...input,mode:'select'})
     const back={...ctx,learnerSession:returning.token,version:4,intent:'learn'}
     const restored=await post('/api/plan/read',back)
     assert.equal(restored.plan.focus,'切换话题')
@@ -463,20 +460,20 @@ export async function restartFamily({dir,lock}) {
     await post('/api/plan/history',back,null,409)
     await stop()
     await run(true)
-    const fresh={...back,version:5,learnerSession:(await post('/api/learners/enter',{...input,mode:'login'})).token}
+    const fresh={...back,version:5,learnerSession:(await post('/api/learners/enter',{...input,mode:'select'})).token}
     const page=await post('/api/plan/history',fresh)
     assert.deepEqual(page.items.map(f=>f.finding),[correction])
     assert.equal((await post('/api/lesson/recall',{...fresh,query:'观星'})).clues.length,0)
     await post('/api/plan/retract',{...fresh,evidenceId:page.items[0].provenance.id})
     await stop()
     await run(true)
-    const verify={...fresh,version:6,learnerSession:(await post('/api/learners/enter',{...input,mode:'login'})).token}
+    const verify={...fresh,version:6,learnerSession:(await post('/api/learners/enter',{...input,mode:'select'})).token}
     assert.deepEqual((await post('/api/plan/history',verify)).items,[])
     assert.equal((await post('/api/plan/read',verify)).plan,null)
     const restore=async()=>{
       await stop()
       await run(true)
-      return (await post('/api/learners/enter',{...input,mode:'login'})).token
+      return (await post('/api/learners/enter',{...input,mode:'select'})).token
     }
     await studyExercise({post,invoke,who:verify,restore})
     const who={language:'英语',learnerSession:await restore()}

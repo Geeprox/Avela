@@ -11,7 +11,7 @@ test('跨课依据在本人授权下进入下次教学，纠正和撤回使旧�
     assert.equal(response.status,status,path)
     return response.json()
   }
-  const student=async name=>({learnerSession:(await send('learners/enter',{mode:'create',name,password:'synthetic'})).token,
+  const student=async name=>({learnerSession:(await send('learners/enter',{mode:'create',name})).token,
     language:'英语',memoryRevision:0,intent:'learn',version:0})
   const a=await student('One'),b=await student('Two')
   const turns=attempts.map(([words])=>message(words))

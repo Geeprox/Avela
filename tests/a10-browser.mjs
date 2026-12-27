@@ -28,7 +28,6 @@ export async function historyClassroom(browser,root) {
     await act('beginClass',student)
     await act('newLearner')
     await student.fill('#loginName','Lin')
-    await student.fill('#loginPassword','synthetic')
     await act('enterLearner')
     await loaded()
     for(const [words] of attempts) {

@@ -95,7 +95,6 @@ export async function speechTransition({page,peer,provider,requests,preview}) {
     await act('beginClass')
     await act('newLearner')
     await page.fill('#loginName','Perry')
-    await page.fill('#loginPassword','Synthetic')
     await act('enterLearner')
     await page.locator('#studio[data-plan=loaded]').waitFor()
 

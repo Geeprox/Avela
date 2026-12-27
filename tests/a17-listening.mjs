@@ -28,7 +28,6 @@ export async function listeningClassroom({page,peer,provider,requests,silent}) {
       await act('learners')
       await act('newLearner')
       await page.fill('#loginName',name)
-      await page.fill('#loginPassword','Synthetic')
       await act('enterLearner')
       await page.getByLabel('学习者 · '+name).waitFor()
       await page.locator('#studio[data-plan=loaded]').waitFor()

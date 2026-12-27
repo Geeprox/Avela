@@ -71,8 +71,8 @@ test('配对课堂中甲的真实事务尚未提交，乙可以读档案和上�
     assert.equal(reply.status,status,route)
     return reply.json()
   }
-  const login=async(name,mode='login')=>{
-    const {id,token}=await post('learners/enter',{name,mode,password:'synthetic'})
+  const login=async(name,mode='select')=>{
+    const {id,token}=await post('learners/enter',{name,mode})
     assert.match(id,/^[a-f0-9-]{36}$/)
     ws.students.add(id)
     return {learnerSession:token}

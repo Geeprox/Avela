@@ -1,24 +1,21 @@
-import {randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:crypto'
+import {randomBytes,randomUUID} from 'node:crypto'
 import {closeSync,constants,fchmodSync,mkdirSync,openSync,statSync} from 'node:fs'
 import {dirname} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
-import {promisify} from 'node:util'
-
-const derive = promisify(scrypt)
 
 function reject(status,message) {
   throw Object.assign(new Error(message),{status})
 }
 
-function credentials(input) {
-  const {mode,name,password} = input ?? {}
-  if (mode!=='create' && mode!=='login') reject(400,'请选择登录或创建学习档案。')
+function selection(input) {
+  const {mode,name,id} = input ?? {}
+  if (input && Object.hasOwn(input,'password')) reject(400,'请刷新后选择学习者。')
+  if (mode==='resume' && typeof id==='string' && /^[a-f0-9-]{36}$/.test(id)) return {mode,id}
+  if (mode!=='create' && mode!=='select') reject(400,'请选择或创建学习档案。')
   const label = typeof name==='string' ? name.normalize('NFKC').trim().replace(/\s+/gu,' ') : ''
   if (!label.isWellFormed() || !label || label.length>32 || /\p{Cc}/u.test(label))
     reject(400,'请填写学习者的名字。')
-  if (typeof password!=='string' || password.length>128 || !password.isWellFormed() || !/^.{4}/us.test(password.trim()))
-    reject(400,'请使用至少 4 个字符的口令。')
-  return {mode,name:label,identity:label.toLowerCase(),password}
+  return {mode,name:label,identity:label.toLowerCase()}
 }
 
 export function createLearners(file = ':memory:') {
@@ -60,25 +57,22 @@ export function createLearners(file = ':memory:') {
   }
 
   async function enter(input) {
-    const {mode,name,identity,password} = credentials(input)
+    const {mode,name,identity,id} = selection(input)
     try {
-      const found = mode==='login' && database()?.prepare(
-        'SELECT id,name,salt,verifier FROM learner WHERE identity=?'
-      ).get(identity)
-      const salt = found ? found.salt : randomBytes(16)
-      const verifier = await derive(password,salt,32)
-      if (closed) reject(503,'学习档案暂不可用。')
       let account
       if (mode==='create') {
         account = {id:randomUUID(),name}
-        // 让数据库在同一次插入中决定重名冲突，避免并发注册覆盖已有档案。
+        // Keep the existing SQLite layout and old rows intact for rollback.
+        // These non-null columns are unused by the profile picker.
         const {changes} = database(true).prepare(
           'INSERT INTO learner (id,identity,name,salt,verifier) VALUES (?,?,?,?,?) ON CONFLICT(identity) DO NOTHING'
-        ).run(account.id,identity,name,salt,verifier)
-        if (!changes) reject(409,'已有同名档案。请登录或换一个名字。')
+        ).run(account.id,identity,name,randomBytes(16),randomBytes(32))
+        if (!changes) reject(409,'已有同名档案。请选择已有的名字。')
       } else {
-        if (!found || !timingSafeEqual(verifier,found.verifier)) reject(401,'名字或口令有误。')
-        account = {id:found.id,name:found.name}
+        const row=mode==='resume' ? database()?.prepare('SELECT id,name FROM learner WHERE id=?').get(id) :
+          database()?.prepare('SELECT id,name FROM learner WHERE identity=?').get(identity)
+        if (!row) reject(401,'请选择学习档案。')
+        account={id:row.id,name:row.name}
       }
       const token = randomBytes(32).toString('base64url')
       sessions.set(token,account)
@@ -91,7 +85,7 @@ export function createLearners(file = ':memory:') {
 
   function resolve(token) {
     const account = sessions.get(token)
-    if (!account) reject(401,'请重新登录学习档案。')
+    if (!account) reject(401,'请重新选择学习档案。')
     return {...account}
   }
 

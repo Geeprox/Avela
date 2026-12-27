@@ -112,7 +112,7 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
       '><span>本次不记<small id="privacyHint">'+privacyHint(n)+'</small></span></label>'
   }
   function privacyHint(n) {
-    if (paused) return '本次不用历史，也不整理新记忆。'+(prefix==='avela.'?'':' 同时暂停计划。')
+    if (paused) return '本次不用历史，也不整理新记忆或调整计划。'
     return n ? '可参考 '+n+' 条已保存的记忆。开启后从头聊。' : '开启后暂停整理学习记录。'
   }
 
@@ -138,7 +138,7 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
       '<button aria-pressed="'+(filter===key)+'" data-act="filterMemory" data-value="'+key+'">'+
       esc(key==='current'?lang:'全部语言')+'</button>').join('')+'</div>'
     show('Elena 的记忆',
-      '<div class="journal-lead"><p>你希望我记住什么？</p><small>'+(nas()?(prefix==='avela.'?'访客记录保存在 NAS。清除浏览器数据会失去档案入口。':'记录保存在 NAS 上的个人档案内。'):'在这台 Mac 上保存。')+'上课时，相关记录会随对话发给模型。</small></div>'+
+      '<div class="journal-lead"><p>你希望我记住什么？</p><small>'+(nas()?'记录保存在 NAS 上的个人档案内。':'在这台 Mac 上保存。')+'上课时，相关记录会随对话发给模型。</small></div>'+
       (message ? '<p class="journal-message" role="status">'+esc(message)+'</p>' : '')+
       privateButton +
       (paused ? '<p class="sub">结束并清空本次对话后，下一次会恢复使用记忆。私人手记始终独立。</p>' :

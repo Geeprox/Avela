@@ -1,3 +1,4 @@
+import {asLearner} from './profiles.mjs'
 import assert from 'node:assert/strict'
 import {launch} from '../server/app.mjs'
 
@@ -21,8 +22,9 @@ export async function liveTurn({page,peer,provider,preview,replyPreview}) {
       await route.fulfill({json:{sdp:'incomplete media description'}})
     })
     await page.goto(app.url)
+    await asLearner(page,'Kit')
     await act('beginClass')
-    await act('guest')
+    if(await page.locator('#reviewClass').isVisible()) await page.uncheck('#reviewClass')
     await act('meetVoice')
     await page.locator('#toast.show').filter({hasText:'语音会话已创建'}).waitFor()
     assert(mutedAtOffer)
@@ -32,8 +34,9 @@ export async function liveTurn({page,peer,provider,preview,replyPreview}) {
     await page.unroute(live)
     await page.goto('about:blank')
     await page.goto(app.url)
+    await asLearner(page,'Kit')
     await act('beginClass')
-    await act('guest')
+    if(await page.locator('#reviewClass').isVisible()) await page.uncheck('#reviewClass')
     await act('meetVoice')
     await line('I tried pottery.')
     assert(await page.evaluate(()=>window.input.enabled))

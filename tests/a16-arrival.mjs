@@ -54,7 +54,6 @@ export async function arrivalClassroom({page,provider}) {
     await act('learners')
     await act('newLearner')
     await page.fill('#loginName',name)
-    await page.fill('#loginPassword','synthetic')
     await act('enterLearner')
     await page.getByLabel('学习者 · '+name).waitFor()
     await loaded()

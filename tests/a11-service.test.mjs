@@ -16,7 +16,7 @@ async function classroom(t) {
     return data
   }
   const enter=async name=>{
-    const {token}=await post('/api/learners/enter',{mode:'create',name,password:'synthetic'})
+    const {token}=await post('/api/learners/enter',{mode:'create',name})
     return {learnerSession:token,language:'英语',intent:'learn',version:0,memoryRevision:0,comparison:true}
   }
   const invoke=(path,body,teacher)=>{

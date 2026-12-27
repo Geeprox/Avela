@@ -47,3 +47,9 @@
   #place small,#place strong { max-width:34vw }
   #bookshop,#airport { background-position:69% 50% }
 }
+
+#sheet .learner-row {padding:13px 8px; transition:color .16s ease}
+#sheet .learner-row:hover,#sheet .learner-row[aria-current=true] {color:var(--gold)}
+#sheet .learner-row[aria-current=true] .portrait {color:#392d1a; background:var(--gold)}
+#sheet #loginName {width:100%;border-radius:15px;min-height:48px;padding:12px 14px}
+#sheet[data-panel=learners],#sheet[data-panel=login] {width:min(424px,calc(100% - 28px))}

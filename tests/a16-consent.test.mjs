@@ -26,7 +26,7 @@ async function classroom(t) {
     assert.equal(r.status,status,path)
     return r.json()
   }
-  const login=(mode='create',name='Kit')=>send('learners/enter',{mode,name,password:'synthetic'})
+  const login=(mode='create',name='Kit')=>send('learners/enter',{mode,name})
   learnerSession=(await login()).token
   const first={version:0,memoryRevision:0,auto:true,background:true,firstReview:true,intent:'learn',
     operation:crypto.randomUUID(),messages:[{role:'user',voice:false,text:'我想跟同事聊聊周末。'}]}
@@ -46,7 +46,7 @@ test('首次同意只随现有证据一起落盘，迟到的重试不重复生�
   const {record}=await pending
   assert.equal(record.automatic,true)
   assert.equal(record.version,1)
-  const learnerSession=(await login('login')).token
+  const learnerSession=(await login('select')).token
   const after=await send('plan/read',{learnerSession})
   assert.equal(after.plan.focus,'周末闲谈')
   assert.equal(after.automatic,true)
@@ -95,7 +95,7 @@ test('另一窗口关闭自动整理时，撤销已受理的首次整理和旧�
   const {send,response,first,started,login,query}=await classroom(t)
   const pending=send('plan',first,409)
   const signal=await started
-  const other=(await login('login')).token
+  const other=(await login('select')).token
   await send('plan/save',{learnerSession:other,version:0,memoryRevision:0,automatic:false,brief:''})
   assert(signal.aborted)
   response.resolve({plan:{focus:'旧结果'}})
@@ -109,7 +109,7 @@ test('另一窗口关闭自动整理时，撤销已受理的首次整理和旧�
 
 test('整理中的同一档案不能从另一窗口重复付费，换语言、换人和停止后可单独评估',async t=>{
   const {send,response,first,started,login,query,calls}=await classroom(t)
-  const learnerSession=(await login('login')).token
+  const learnerSession=(await login('select')).token
   const other=(await login('create','Sky')).token
   const manual={version:0,memoryRevision:0,intent:'learn',messages:first.messages,auto:false,background:false}
   const pending=send('plan',first,409)
