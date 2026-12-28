@@ -19,7 +19,8 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
     paused = sessionStorage.getItem(prefix+'private') === 'yes'
   } catch {}
   const revision = () => paused ? null : snapshot?.revision ?? null
-  const applicable = () => (snapshot?.items || []).filter(x=>x.language === language() || x.scope === 'all')
+  const applicable = () => (snapshot?.items || []).filter(x=>x.language === language() ||
+    x.scope === 'all' && !x.excludedLanguages?.includes(language()))
   const open = () => $('sheet').open && $('sheet').dataset.panel === 'journal'
   const errMsg = err => err.safeMessage || '教师记忆暂不可用，请重新连接本机服务。'
   function show(title,html) {
@@ -86,7 +87,7 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
       snapshot = next
       channel?.postMessage(next.revision)
       filter = 'current'
-      if (stay()) journal('已更新，下次交流会参考最新记录。')
+      if (stay()) journal('已更新。')
       else notice('已更新教师记忆。')
       if (changes.some(c=>c.op==='add')) saved?.()
       else changed?.()
@@ -118,7 +119,8 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
 
   function card(x) {
     return '<div class="memory-meta"><span>'+kinds[x.kind]+'</span>' +
-      (x.scope==='all'?esc(x.language)+' · 跨语言':esc(x.language))+(x.updatedAt ? ' · '+date.format(new Date(x.updatedAt)) : '')+'</div>'+
+      (x.scope==='all'?esc(x.language)+' · '+(x.excludedLanguages?.includes(language())?esc(language())+'已停用':'跨语言'):
+        esc(x.language))+(x.updatedAt ? ' · '+date.format(new Date(x.updatedAt)) : '')+'</div>'+
       '<p class="memory-text" dir="auto">'+esc(x.text)+'</p>'+
       (x.kind==='observation'?'<small class="support">'+support[x.support]+'</small>':'')+
       (x.evidence ? '<blockquote dir="auto">'+esc(x.evidence)+'<cite>'+sources[x.source]+'</cite></blockquote>':'')+
@@ -127,12 +129,15 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
   function journal(message='') {
     if (!snapshot) return show('Elena 的记忆','<p>没有读到本机档案。你仍然可以继续上课。</p>'+button('reloadJournal','重新读取'))
     const lang = language()
-    const items = filter === 'current' ? applicable() : snapshot.items
+    const items = filter === 'current' ? snapshot.items.filter(x=>x.language===lang || x.scope==='all') : snapshot.items
     const privateButton = busy() ? '<p class="sub">对话结束后可修改记忆。</p>' : option()
     const manage = !busy() && !paused
     const list = items.map(x=>'<article class="memory-entry">'+card(x)+
       (manage?'<div class="lineActions">'+
-        (x.kind==='strategy' && x.scope==='all'?button('localMethod','停止跨语言参考','','',x.id):'')+
+        (x.kind==='strategy' && x.scope==='all' ?
+          x.language===lang || filter==='all' ? button('localMethod','停止跨语言参考','','',x.id) :
+          x.excludedLanguages?.includes(lang) ? button('restoreMethod',lang+'重新参考','','',x.id) :
+          button('skipMethod',lang+'不用这条','','',x.id) : '')+
         button('editMemory','更正','','edit',x.id)+button('forgetMemory','删除','','trash',x.id)+'</div>':'')+'</article>').join('')
     const tabs = '<div class="memory-filter">'+['current','all'].map(key=>
       '<button aria-pressed="'+(filter===key)+'" data-act="filterMemory" data-value="'+key+'">'+
@@ -249,6 +254,16 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
         button('confirmLocalMethod','停止参考','primary','',id)+button('journal','取消'))
     },
     confirmLocalMethod:id=>commit([{op:'localize',id}],revision()),
+    skipMethod(id) {
+      const item=snapshot?.items.find(x=>x.id===id && x.scope==='all' && x.kind==='strategy')
+      if (!item || !open() || item.language===language()) return
+      const target=esc(language())
+      show(target+'不用这条教法？', '<p>'+esc(item.text)+'</p>'+
+        '<p class="sub">保留课堂表现。分享后更新的'+target+'建议和新建的比较会撤下。</p>'+
+        button('confirmSkipMethod','仅'+target+'停用','primary','',id)+button('journal','取消'))
+    },
+    confirmSkipMethod:id=>commit([{op:'excludeLanguage',language:language(),id}],revision()),
+    restoreMethod:id=>commit([{op:'includeLanguage',language:language(),id}],revision()),
     addMemory:()=>editor(), editMemory:editor, forgetMemory:remove,
     confirmForget:id=>commit([{op:'delete',id}],snapshot.revision),
     storeMemory(id) {

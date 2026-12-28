@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto'
+import {validWindow} from '../web/evidence.js'
 
 const uuid=value=>typeof value==='string' &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value)
@@ -35,6 +36,7 @@ function collect(study,rows,fresh) {
       continue
     }
     const trial={method,sourceId,effort:effort.trim()}
+    if (validWindow(row.windowMs)) trial.windowMs=row.windowMs
     if (classroom(fresh.get(reflectionId),'self')) trial.reflectionId=reflectionId
     candidates.set(sourceId,trial)
   }
@@ -45,7 +47,8 @@ function revise(study,id) {
   if (!study) return
   const trials=study.trials.filter(x=>x.sourceId!==id).map(row=>{
     if (row.reflectionId!==id) return row
-    return {method:row.method,sourceId:row.sourceId,effort:''}
+    const {reflectionId,...rest}=row
+    return {...rest,effort:''}
   })
   return {...study,trials,checks:study.checks.filter(x=>x.sourceId!==id)}
 }
@@ -105,7 +108,8 @@ export function createStudies(db,history,reject) {
 
   function save(language,version,study) {
     if (!study) return remove.run(language)
-    const trials=study.trials.map(({method,sourceId,effort,reflectionId})=>({method,sourceId,effort,reflectionId}))
+    const trials=study.trials.map(({method,sourceId,effort,reflectionId,windowMs})=>({method,sourceId,effort,reflectionId,
+      ...validWindow(windowMs) && {windowMs}}))
     put.run(language,version,JSON.stringify({...study,trials}))
   }
 

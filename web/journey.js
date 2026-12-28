@@ -1,4 +1,4 @@
-import {observedConditions,observedCue,observedOverlapAfter,revisitBasis} from './evidence.js'
+import {observedConditions,observedCue,observedOverlapAfter,revisitBasis,checkCounts,validWindow} from './evidence.js'
 
 const sources = {
   observed:'课堂表现',
@@ -236,7 +236,8 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
     const again=canCompare && !reading && record.study.status==='active' ?
       button('tryStudy','换个话题试试','j-switch','frame',sourceId) : ''
     return '<li class="j-attempt"><small>'+when(source.provenance)+' · '+esc(media[source.provenance.source])+
-      ' · '+esc(support(source))+'</small>'+paragraph(source.finding)+
+      ' · '+esc(support(source))+(validWindow(trial.windowMs)?' · '+
+        (source.provenance.source==='voice'?'语音片段 ':'输入 ')+duration(trial.windowMs):'')+'</small>'+paragraph(source.finding)+
       detail('当时帮助',source.help)+detail('实际投入',effort)+detail('你的感受',reflection?.finding)+
       (followUps.length?'<ol>'+followUps.map(followUp).join('')+'</ol>':'<small>还没有换题后的记录。</small>')+
       again+'</li>'
@@ -250,7 +251,12 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
     const methods=study.methods.map(method=>{
       const trials=study.trials.filter(t=>t.method===method && t.source?.basis==='observed' &&
         t.sourceId && t.source.provenance?.id===t.sourceId)
-      return '<li><strong>'+text(method)+'</strong>'+
+      const linked=new Set(trials.map(t=>t.sourceId))
+      const counts=checkCounts(study.checks.filter(c=>linked.has(c.sourceId)))
+      const total=counts.independent+counts.assisted+counts.notYet
+      const summary=total?['新题 '+total+' 次',counts.independent && '独立完成 '+counts.independent+' 次',
+        counts.assisted && '借助提示或示范 '+counts.assisted+' 次',counts.notYet && '未达成 '+counts.notYet+' 次'].filter(Boolean).join(' · '):''
+      return '<li><strong>'+text(method)+'</strong>'+(summary?'<small>'+summary+'</small>':'')+
         (trials.length?'<ol>'+trials.map(attempt).join('')+'</ol>':'')+'</li>'
     })
     const controls=reading ? '' : '<div class="j-actions">'+

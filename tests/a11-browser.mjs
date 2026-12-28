@@ -4,7 +4,9 @@ import {launch} from '../server/app.mjs'
 import {offer,words,simulation} from './a11-fixture.mjs'
 
 export async function comparisonClassroom(browser,root) {
-  const {provider,calls}=simulation()
+  const opening='Hi Lin,\nI just signed up for calligraphy. I almost gave up on finding a weekend class.\nSee you Saturday!\nJo'
+  const {provider,calls}=simulation({place:'读到新邻居的来信',partner:'Jo',skill:'接着对方的新爱好往下聊',
+    opening,hint:'想想对方为什么喜欢它。'})
   const app=await launch({provider,vault:{get:async()=>'synthetic',status:async()=>'keychain'}})
   const context=await browser.newContext({viewport:{width:1440,height:940},reducedMotion:'reduce'})
   const page=await context.newPage()
@@ -61,10 +63,18 @@ export async function comparisonClassroom(browser,root) {
     await wait('pauseStudy')
     await reload()
     for(const [i,wordsForLesson] of words.entries()) {
-      await teach(wordsForLesson)
+      await teach(i===0?wordsForLesson:'你上次说最近有个新爱好？')
+      if (i!==0) {
+        const next=page.waitForResponse(r=>r.url().endsWith('/api/chat'))
+        await page.fill('#draft',wordsForLesson)
+        await page.click('#send')
+        assert.equal((await next).status(),200)
+        await wait('finish')
+      }
       assert(JSON.stringify(calls.at(-1).input).includes(offer.question))
       const saved=await review()
       assert.equal(saved.study.trials.length,i+1)
+      if (i!==0) assert(saved.study.trials.at(-1).windowMs>0)
       await page.locator('#courseStatus .course-note h3').waitFor()
       await act('reset',inside)
     }
@@ -72,6 +82,14 @@ export async function comparisonClassroom(browser,root) {
     await open()
     assert.equal(await study.locator('[data-act=tryStudy]').count(),2)
     await act('tryStudy',study)
+    const letter=inside.locator('.transfer-letter p')
+    await letter.waitFor()
+    assert.equal(await letter.textContent(),opening)
+    for (const width of [390,1440]) {
+      await page.setViewportSize({width,height:844})
+      assert(await letter.evaluate(el=>getComputedStyle(el).whiteSpace==='pre-wrap' &&
+        el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth))
+    }
     await page.fill('#transferAnswer','How did you get into calligraphy?')
     const beforeReturn=calls.length
     await page.locator('#sheet .sheetHeader [data-act=close]').click()
@@ -99,6 +117,7 @@ export async function comparisonClassroom(browser,root) {
     await study.locator('.j-followup').waitFor()
     assert((await study.innerText()).includes(note))
     assert((await study.innerText()).includes('提示后完成'))
+    assert((await study.innerText()).includes('新题 1 次'))
     assert(!(await study.innerText()).includes('How did you get into calligraphy?'))
     await shot('methods')
     await page.setViewportSize({width:390,height:844})

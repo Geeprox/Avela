@@ -220,7 +220,7 @@ async function beginClass(methods=false) {
   const compare=!record || !methods ? '' : study && study.status!=='active' ?
     '<small>可以在「我的学习」中'+(study.status==='paused'?'恢复比较':'查看 Elena 的练法提议')+'。</small>' :
     '<label class="private-option"><input type="checkbox" role="switch" id="comparison">'+(study?'这次继续比较练法':'了解不同练法')+'</label>'+
-    '<small>'+(study?esc(study.question)+'　可随时停止。':'了解后再决定。')+'</small>'
+    '<small>'+(study?esc(study.question)+'　记录作答用时，可随时停止。':'了解后再决定。')+'</small>'
   sheet(methods?'比较练法':record?.plan?'开场与隐私':'和 Elena 见面',
     '<p class="kicker">'+esc(person.name)+'　·　'+esc(prefs.language)+'</p>'+
     (thread.entries.length?'<p class="sub">开始后会清空当前对话。</p>':'')+
@@ -448,7 +448,7 @@ function markedLine(text,offer) {
 }
 
 function observeHint() {
-  if (mode!=='learn' || pending || preview || comparison || document.hidden || $('sheet').open || folio.open()) return
+  if (mode!=='learn' || pending || preview || comparison && !studyId || document.hidden || $('sheet').open || folio.open()) return
   const offer=availableHint() || markedOffer
   if (!offer || offer.open) return
   const el=offer===markedOffer ? $('line').querySelector('.pencil') : pencil
@@ -652,7 +652,8 @@ function context(reflection=false,identify=false) {
     ...custom && {rolePlay:thread.rolePlay},
     situation:custom ? [custom.title,custom.place,custom.role,custom.situation].filter(Boolean).join(' · ') : undefined,
     memoryRevision,
-    messages:thread.context({reflection,intent,memoryRevision,identify:identify && !!person && memoryRevision!==null && intent!=='free',language:prefs.language})}
+    messages:thread.context({reflection,intent,memoryRevision,studyId:allowed?studyId:undefined,
+      identify:identify && !!person && memoryRevision!==null && intent!=='free',language:prefs.language})}
 }
 
 const journal = createJournal({
@@ -737,7 +738,7 @@ const desk=createDesk({api,listening,current:()=>context(),receipt:teaching.rece
 })
 function classroomFacts(){
   if(mode!=='learn' || thread.limits().noAssessment) return {}
-  const canGuide=!comparison && journal.revision()!==null && !thread.limits().privateSession
+  const canGuide=(!comparison || !!studyId) && journal.revision()!==null && !thread.limits().privateSession
   return {elapsedSeconds:desk.elapsed(),...canGuide && {canGuide,lessonDirection:thread.direction(prefs.language)},
     ...canOfferClip() && {canOfferClip:true,...listening.facts()},
     ...prefs.materials!==false && {desk:desk.value()}}
@@ -1105,6 +1106,9 @@ async function send(opening=false) {
   lastError = ''
   if (!opening) {
     thread.write('user',text,language)
+    if (comparison && studyId && draftStart?.thread===thread && draftStart.study===studyId && !document.hidden)
+      thread.drafted(Math.round(performance.now()-draftStart.at))
+    draftStart=undefined
     thread.heard(listening.take())
     const stopping=respectLimits()
     if (stopping) await stopping
@@ -1318,7 +1322,16 @@ $('sheet').addEventListener('change',event => {
   }
 })
 $('composer').addEventListener('submit',e => { e.preventDefault(); send() })
-$('draft').addEventListener('input',()=>{
+// Only time an uninterrupted draft inside a comparison the learner joined.
+// Clearing or leaving the editor drops the measurement. No keystrokes are kept.
+let draftStart
+const interruptDraft=()=>{draftStart=$('draft').value ? null : undefined}
+document.addEventListener('visibilitychange',interruptDraft)
+window.addEventListener('blur',interruptDraft)
+$('draft').addEventListener('input',event=>{
+  if (!$('draft').value) draftStart=undefined
+  else if (document.hidden || !comparison || !studyId || event.inputType==='insertFromPaste') draftStart=null
+  else if (draftStart===undefined) draftStart={at:performance.now(),thread,study:studyId}
   if (openingRequest && $('draft').value.trim()) {
     openingRequest.abort()
     openingRequest=pending=null

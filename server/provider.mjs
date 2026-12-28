@@ -8,7 +8,7 @@ import {guidance,isTurnId,request} from './planning.mjs'
 import { readFileSync } from 'node:fs'
 import { reflectionRequest, readProposals } from './reflection.mjs'
 import { exchanges, lessonLine, sampleWithGaps } from '../web/thread.js'
-import { markRepeats, switchLanguage, voiceCue } from '../web/evidence.js'
+import { markRepeats, switchLanguage, voiceCue, validWindow } from '../web/evidence.js'
 
 // Old clients may still send an artwork key. A picture never selects a lesson.
 const legacyArt = new Set(['harbour','train','bookshop','airport'])
@@ -39,8 +39,13 @@ const keepTool={
   description:'如果刚才的原话会改变你接下来怎么教，可以用这次调用直接回复。长对话中优先保留这段来回和对方接下来的反应，例如他纠正了你的猜测，或你想看看这次帮忙是否合适。仅限本课，不写入档案，不必每次用。',
   parameters:{type:'object',properties:{text:{type:'string',description:'直接对本人说的话。不写判断、标记或备课说明。'}},required:['text'],additionalProperties:false}
 }
-function canGuide(body) {
-  return body.canGuide===true && body.intent==='learn' && !body.comparison &&
+function joinedStudy(body,prior) {
+  return body.comparison===true && body.intent==='learn' && Number.isSafeInteger(body.memoryRevision) &&
+    body.memoryRevision>=0 && !!body.studyId && prior?.language===body.language &&
+    prior.study?.id===body.studyId && prior.study.status==='active'
+}
+function canGuide(body,prior) {
+  return body.canGuide===true && body.intent==='learn' && (!body.comparison || joinedStudy(body,prior)) &&
     Number.isSafeInteger(body.memoryRevision) && body.memoryRevision>=0
 }
 const guidanceFields={
@@ -120,7 +125,7 @@ function followsVoice(message,previous) {
     previous.voice===true && previous.rolePlay===message.rolePlay && !message.gapBefore && !message.contextOnly
 }
 
-function context(body, memories, live=false) {
+function context(body, memories, live=false, record) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw error(400, '课堂请求格式有误。')
   const { language = '英语', goal = '', scene = 'free', messages = [] } = body
   const intent=legacyTeaching.has(body.intent)?'learn':body.intent
@@ -163,7 +168,7 @@ function context(body, memories, live=false) {
     if (message.voice !== undefined && typeof message.voice !== 'boolean') throw error(400, '发言来源有误。')
     const learner=teaching && message.role==='user'
     const prior=messages[index-1]
-    const report=learner && !settings.comparison && !message.contextOnly
+    const report=learner && (!settings.comparison || joinedStudy(body,record)) && !message.contextOnly
     const afterSpace=report && message.afterSpace===true && !message.gapBefore &&
       prior?.role==='user' && prior.leftSpace===true && !prior.contextOnly &&
       !prior.voice && prior.rolePlay===message.rolePlay
@@ -184,7 +189,7 @@ function context(body, memories, live=false) {
       ...report && !message.afterHint && message.hintAvailable===true && {hintAvailable:true},
       ...learner && message.afterHint && !message.contextOnly && message.openedHint &&
         lessonLine(message.openedHint,120) && {openedHint:message.openedHint.trim()},
-      ...teaching && (message.role==='assistant' || canGuide(body)) && message.keepExchange===true &&
+      ...teaching && (message.role==='assistant' || canGuide(body,record)) && message.keepExchange===true &&
         !message.gapBefore && !message.contextOnly && {keepExchange:true},
       ...message.gapBefore===true && {gapBefore:true},
       ...message.contextOnly===true && {contextOnly:true},
@@ -192,7 +197,7 @@ function context(body, memories, live=false) {
   })
   const relevant = memories
     .filter(m => m.language === settings.language || m.scope === 'all')
-    .filter(m=>intent!=='free' || m.kind!=='strategy')
+    .filter(m=>m.kind!=='strategy' || intent!=='free' && !m.excludedLanguages?.includes(settings.language))
     .map(({id,language,kind,text,support,source,scope,next,updatedAt}) =>
       kind==='strategy' && language!==settings.language ? {language,kind,scope,text,updatedAt} :
         {id,language,kind,text,support,source,scope,next,updatedAt})
@@ -354,7 +359,7 @@ function teachingInput({messages, memories, ...settings}, live, prior, body) {
     content=candidate
   }
   reserve(records.find(item=>item.kind==='correction'))
-  if (canGuide(body) && latest && latest.rolePlay===settings.rolePlay && body.lessonDirection && lessonLine(body.lessonDirection)) {
+  if (canGuide(body,prior) && latest && latest.rolePlay===settings.rolePlay && body.lessonDirection && lessonLine(body.lessonDirection)) {
     const candidate=prefix+JSON.stringify({...settings,lessonDirection:body.lessonDirection})
     if (Buffer.byteLength(candidate)<=limit) {
       settings.lessonDirection=body.lessonDirection
@@ -368,6 +373,7 @@ function teachingInput({messages, memories, ...settings}, live, prior, body) {
     if (value===undefined) return
     const candidate = {...settings.longTerm,[key]:value}
     if (key==='connections') candidate.asOf=new Date().toISOString()
+    if (key==='recentUse' && !candidate.asOf) candidate.asOf=new Date().toISOString().slice(0,10)
     const combined = prefix+JSON.stringify({...settings,longTerm:candidate})
     if (Buffer.byteLength(combined)>limit) return
     settings.longTerm=candidate
@@ -424,6 +430,7 @@ function teachingInput({messages, memories, ...settings}, live, prior, body) {
       }
     }
     if (!anchored) include('today',advice.today)
+    if (!latest && reportConditions) include('recentUse',advice.recentUse)
     if (study?.trials.length && settings.longTerm?.study && !include('study',study)) {
       const remaining=limit-Buffer.byteLength(content)+bytes(settings.longTerm.study)
       include('study',guidance({study:prior.study},true,remaining)?.study)
@@ -584,7 +591,7 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
   }
 
   async function live(body, key, signal, memories = [], prior) {
-    const lesson=context(body, memories,true)
+    const lesson=context(body,memories,true,prior)
     const history=teachingInput(lesson,true,prior,body)
     const input=liveInput(history.input)
     const guide=lesson.intent==='free'?identity:chapters.filter(part=>{
@@ -596,7 +603,7 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
       '\n对方选择接通时先不看字幕，随时可以打开。可以顺着上文接着说，或换一段适合当下的新内容。这个选择不能说明听懂了。':'')
     const canRecall=lesson.intent==='learn' && prior && Number.isSafeInteger(body.memoryRevision)
     const canOffer=lesson.intent==='learn' && body.canOfferClip===true && !lesson.comparison
-    const guideHere=canGuide(body)
+    const guideHere=canGuide(body,prior)
     const tools=[...canRecall?[recallTool]:[],...canOffer?[recordingTool(true)]:[],...guideHere?[guideTool(true)]:[]]
     const consultation=(guideHere?liveSteer:'')+(canOffer?soundPolicy:'')+(canRecall?'如果以往的提示、未解问题或本人更正能改变接下来的帮助，可以委托后台教师按主题查阅学习记录。':'')
     const { sdp, eagerness = 'low', voiceId = defaultVoice } = body
@@ -632,7 +639,7 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
   }
 
   async function chat(body, key, signal, memories = [], prior) {
-    const lesson=context(body,memories)
+    const lesson=context(body,memories,false,prior)
     if (body.opening===true) {
       const newScene=lesson.rolePlay && !lesson.messages.some(m=>m.rolePlay===lesson.rolePlay)
       if (lesson.messages.length && !newScene || lesson.intent!=='learn') throw error(400,'当前对话无法重新开场。')
@@ -642,11 +649,12 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
     if (body.intent==='learn') {
       if (body.canOfferClip===true && !lesson.comparison) tools.push(recording)
       if (body.canInviteListening===true) tools.push(listeningTool)
-      const follow=canGuide(body) && body.canLeaveSpace===true && !body.opening
+      const follow=canGuide(body,prior) && body.canLeaveSpace===true && !body.opening
       if (body.canOfferHint===true) tools.push(follow?withGuidance(hintTool):hintTool)
       if (lesson.messages.at(-1)?.role==='user') {
-        if (body.canLeaveSpace===true && !body.opening && !lesson.comparison) tools.push(follow?withGuidance(spaceTool):spaceTool)
-        if (canGuide(body)) tools.push(guideTool(false))
+        if (body.canLeaveSpace===true && !body.opening && (!lesson.comparison || joinedStudy(body,prior)))
+          tools.push(follow?withGuidance(spaceTool):spaceTool)
+        if (canGuide(body,prior)) tools.push(guideTool(false))
         else if (body.canKeepExchange===true && body.memoryRevision!==null) tools.push(keepTool)
       }
     }
@@ -690,7 +698,7 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
   }
 
   const design = kind=>async (body,key,signal,memories=[],prior)=>{
-    const lesson=context(body,memories)
+    const lesson=context(body,memories,false,prior)
     if (kind==='plan' && lesson.intent==='free') throw error(403,'本次仅聊天。')
     if (kind==='plan') {
       const ids=new Set(),duplicates=new Set()
@@ -704,7 +712,12 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
         if (message.role!=='user' || !isTurnId(turn))
           throw error(400,'发言来源有误，请重新打开课堂。')
         if (duplicates.has(turn)) message.contextOnly=true
-        else message.turnId=turn
+        else {
+          message.turnId=turn
+          const {windowMs}=body.messages[message.index]
+          if (joinedStudy(body,prior) && !message.contextOnly && !message.gapBefore &&
+              typeof message.voice==='boolean' && validWindow(windowMs)) message.windowMs=windowMs
+        }
       }
     }
     if(kind==='scenario' && body.warmup===true) {

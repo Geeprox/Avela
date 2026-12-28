@@ -178,6 +178,7 @@ export class Thread {
   #leftSpace=new WeakSet()
   #pendingHelp
   #helped=new WeakMap()
+  #windows=new WeakMap()
   #recordings=new WeakMap()
   #kept=new WeakSet()
   #shownHints = new WeakMap()
@@ -348,6 +349,12 @@ export class Thread {
     if(note && entry?.role==='user')this.#recordings.set(entry,note)
   }
 
+  drafted(ms) {
+    const entry=this.entries.at(-1)
+    if (entry?.role==='user' && !entry.voice && Number.isSafeInteger(ms) && ms>0)
+      this.#windows.set(entry,ms)
+  }
+
   write(role,text,language,offer) {
     this.#space=false
     this.#offer=role==='assistant' ? offer : undefined
@@ -393,6 +400,7 @@ export class Thread {
     this.setRolePlay(false)
     this.#shownHints = new WeakMap()
     this.#leftSpace = new WeakSet()
+    this.#windows = new WeakMap()
     this.#helped = new WeakMap()
     this.#recordings = new WeakMap()
     this.#kept = new WeakSet()
@@ -463,6 +471,10 @@ export class Thread {
       }
       if (item.role==='user') {
         const entry=this.entries.at(-1)
+        // A transcript span is neither speech rate nor time spent practising.
+        if (item.timed && !item.late && !late && (entry!==last || this.#windows.has(entry)))
+          this.#windows.set(entry,Math.round(entry.end-entry.start))
+        else this.#windows.delete(entry)
         // Don't attach a newly available control to words already on screen.
         const help=this.#helped.get(item)
         if (help && entry!==last) {
@@ -509,7 +521,7 @@ export class Thread {
     })
   }
 
-  context({reflection = false, language, identify = false, intent, memoryRevision} = {}) {
+  context({reflection = false, language, identify = false, intent, memoryRevision, studyId} = {}) {
     let start=this.start
     if (reflection) {
       start=this.entries.length
@@ -547,6 +559,8 @@ export class Thread {
           if (role==='user' && identify && eligibleLesson && !message.contextOnly) {
             if (!this.#turns.has(entry)) this.#turns.set(entry,crypto.randomUUID())
             message.turnId=this.#turns.get(entry)
+            const span=this.#windows.get(entry)
+            if (studyId && !limits.stopComparison && span>0 && entry.language===language) message.windowMs=span
           }
         }
         const cue=this.#cues.get(entry)

@@ -96,16 +96,17 @@ function select(rows,query,limit,findPair,plan) {
   const pending=new Set(groups.flatMap(group=>group.ids)), linked=new Map()
   const latest=[], matches=[], contrasts=new Map()
   const skills=new Map()
-  let correction,pair
+  let correction,pair,lastUse
   const byScore=(a,b)=>b.score-a.score
   const byDate=(a,b)=>b.at-a.at || b.position-a.position
   for (const row of rows) {
     row.score=0
     if (latest.length<limit) latest.push(row)
     const item=JSON.parse(row.fact)
+    if (!lastUse && observed(item)) lastUse=row
     if (pending.delete(row.id) && observed(item)) linked.set(row.id,row)
     if (!correction && item.provenance.origin==='correction') correction=row
-    if (!pending.size && !terms.length && correction && latest.length>=limit && (!findPair || pair)) break
+    if (!pending.size && !terms.length && correction && lastUse && latest.length>=limit && (!findPair || pair)) break
     const content=[item.skill,item.finding,item.context,item.help,item.evidence,labels(item)].join(' ').toLowerCase()
     for (const word of terms) if (content.includes(word)) row.score++
     if (findPair && observed(item) && item.support!=='unknown') {
@@ -132,7 +133,7 @@ function select(rows,query,limit,findPair,plan) {
     const key=item.support ?? item.basis
     if (!contrasts.has(key) || row.score>contrasts.get(key).score) contrasts.set(key,row)
   }
-  const reserved=[correction,...[...contrasts.values()].sort(byScore),latest[0]]
+  const reserved=[correction,...[...contrasts.values()].sort(byScore),lastUse,latest[0]]
   let selected=new Set(reserved.filter(Boolean))
   for (const {ids} of groups) {
     const complete=new Set([...selected,...ids.map(id=>linked.get(id))])

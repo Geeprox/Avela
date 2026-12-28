@@ -34,6 +34,19 @@
   font:clamp(24px,5.6vw,30px)/1.28 var(--serif);
   color:var(--ivory); margin:14px 0 0; text-shadow:0 2px 12px #000a; text-wrap:pretty;
 }
+#sheet .transfer-letter {
+  background:linear-gradient(106deg,#e7d7bb,#f9efd9 62%,#eee0c6);
+  border-color:#d8c4a5;
+}
+#sheet .transfer-letter small { color:#805434 }
+#sheet .transfer-letter p {
+  color:#36291f;
+  font-size:clamp(17px,4.3vw,20px);
+  line-height:1.55;
+  white-space:pre-wrap;
+  text-shadow:none;
+}
+#sheet .transfer-reply { white-space:pre-wrap }
 #sheet .transfer-intent { display:flex; align-items:center; justify-content:space-between; gap:14px }
 #sheet .transfer-intent p { margin:2px 0 }
 #sheet .transfer-intent button { font-size:14px; flex:none; min-height:38px; color:var(--gold) }

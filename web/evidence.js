@@ -133,6 +133,25 @@ export function voiceCue(value) {
   return {text:value.text,audio:value.audio,...value.overlap && {overlap:true}}
 }
 
+// Match the maximum lesson clock span. An interrupted or missing sample is unknown.
+export const validWindow=ms=>Number.isSafeInteger(ms) && ms>0 && ms<86400000
+
+// Count opportunities, never score or rank a method. A repeat check is another
+// observation on the same practice, not a second independent training sample.
+export function checkOutcome(row) {
+  if (row.material!=='new' || ['invalid','unobserved'].includes(row.status) ||
+      !['none','prompted','imitated'].includes(row.help)) return
+  if (row.status==='notYet') return 'notYet'
+  if (row.status==='independent' && row.help==='none') return 'independent'
+  if (['prompted','imitated'].includes(row.status)) return 'assisted'
+}
+
+export function checkCounts(checks) {
+  const counts={independent:0,assisted:0,notYet:0,excluded:0}
+  for (const check of checks) counts[checkOutcome(check) || 'excluded']++
+  return counts
+}
+
 // These are conditions of a specific answer, not diagnoses. Missing is unknown.
 export function responseConditions(message) {
   const recording=playback(message?.recording)

@@ -47,11 +47,11 @@ function words(text) {
 
 function applicable(items,language,intent) {
   if (typeof language !== 'string') return []
-  return items.flatMap(item=>{
+  return items.flatMap(({excludedLanguages,...item})=>{
     if (item.language===language.trim()) return [item]
     if (item.scope!=='all') return []
     if (item.kind!=='strategy') return [item]
-    if (intent==='free') return []
+    if (intent==='free' || excludedLanguages?.includes(language.trim())) return []
     const {language:from,kind,scope,text,updatedAt}=item
     return [{language:from,kind,scope,text,updatedAt}]
   })

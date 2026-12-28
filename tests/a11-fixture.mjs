@@ -14,7 +14,7 @@ export const words=facts.map(x=>x[0])
 export const utterance=text=>({role:'user',text,turnId:crypto.randomUUID()})
 const draft={decision:'revise',focus:'和刚认识的人继续聊',destination:'旅行时自然闲聊',
   assessment:'试着跟进了朋友提到的爱好。',next:'',method:'',adjustment:'',course:[],milestones:[],profile:[],scene:null,today:null}
-export function simulation() {
+export function simulation(scene=task) {
   const calls=[]
   const provider=createProvider({fetchImpl:async(url,req)=>{
     const payload=JSON.parse(req.body)
@@ -38,7 +38,7 @@ export function simulation() {
         text=JSON.stringify({...draft,profile:[item],trials:[
           {method:offer.methods[index],ref:sample.ref,reflectionRef:'',effort:'试着问了一次'}]})
       } else text=JSON.stringify({...draft,focus:'聊旅途见闻'})
-    } else if (spec?.name==='transfer_scene') text=JSON.stringify(task)
+    } else if (spec?.name==='transfer_scene') text=JSON.stringify(scene)
     else if (spec?.name==='transfer_assess') text=JSON.stringify({status:'independent',feedback:'问到了新朋友感兴趣的事。'})
     return Response.json({output:[{type:'message',role:'assistant',content:[{type:'output_text',text}]}]})
   }})

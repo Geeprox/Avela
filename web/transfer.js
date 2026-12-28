@@ -58,14 +58,15 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
     const memory = lesson.memoryRevision == null ? '本次不使用或保存教师记忆。' : '确认后才保存。'
     show('换个话题',
       '<div class="transfer-lead"><small>'+esc(lesson.language)+' · 文字练习</small>'+
-      '<p>你会怎么接话？</p></div>'+
+      '<p>你会怎么回应？</p></div>'+
       '<p class="sub">'+memory+'</p>'+
       (ready() ? button('prepareTransfer','开始练习','primary','spark') : button('settings','配置 OpenAI','primary','tune'))+
       skip())
   }
 
   function quote({partner,place,opening}) {
-    return '<div class="transfer-lead"><small>'+esc(place)+' · '+esc(partner)+'</small>'+
+    const letter=/[\r\n]/.test(opening) || opening.length>120
+    return '<div class="transfer-lead'+(letter?' transfer-letter':'')+'"><small>'+esc(place)+' · '+esc(partner)+'</small>'+
       '<p dir="auto">'+esc(opening)+'</p></div>'
   }
 
@@ -78,7 +79,7 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
       '<div class="transfer-intent"><p>'+esc(task.skill)+'</p>'+
       (shownHint ? '' : button('hintTransfer','给个提示','','spark'))+'</div>'+
       (shownHint ? '<p class="transfer-help" role="status">'+esc(task.hint)+'</p>' : '')+
-      '<textarea id="transferAnswer" maxlength="240" dir="auto" aria-label="你的回答" placeholder="用'+esc(trial.lesson.language)+'接一句">'+esc(trial.answer)+'</textarea>'+
+      '<textarea id="transferAnswer" maxlength="240" dir="auto" aria-label="你的回答" placeholder="用'+esc(trial.lesson.language)+'回复">'+esc(trial.answer)+'</textarea>'+
       '<label class="sub" for="transferSupport">用了什么帮助？</label>'+
       '<select id="transferSupport">'+options+'</select>'+
       '<p id="trialAlert" class="alert" role="alert"></p>'+
@@ -95,7 +96,7 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
       '<select id="studyMaterial"><option value="unsure">说不准</option>'+
       '<option value="new">新材料，没看过答案</option><option value="familiar">练过或看过类似答案</option>'+
       '<option value="interference">有额外练习或其他干扰</option></select>'+
-      '<input id="studyNote" aria-label="练习感受" maxlength="200" placeholder="补充说明（可选）">'+
+      '<input id="studyNote" aria-label="练习感受" maxlength="200" placeholder="哪里费劲，或中间还练过什么（选填）">'+
       '<p>保存情境、帮助、用时和这次表现，不保存回答原句。</p></div>'+
       '<p id="trialAlert" class="alert" role="alert"></p>'+
       button('saveStudyResult','记入这次比较','primary','check')+

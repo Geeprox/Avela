@@ -42,6 +42,7 @@ function record(item) {
 
 const operations = {
   adopt:['op','language','version','text'], localize:['op','id'],
+  excludeLanguage:['op','id','language'], includeLanguage:['op','id','language'],
   add: ['op','item'], correct: ['op','id','text'],
   replace: ['op','id','item'], delete: ['op','id']
 }
@@ -57,6 +58,8 @@ function validate(change) {
     return {op,id,version,item:record({language,kind:'strategy',text,scope:'all'})}
   }
   if (op === 'delete' || op==='localize') return {op,id}
+  if (op==='excludeLanguage' || op==='includeLanguage')
+    return {op,id,language:field(change.language,100)}
   if (op === 'correct') return {op,id,text:field(change.text,600)}
   return {op,id,item:record(change.item)}
 }
@@ -126,6 +129,13 @@ export function createMemory(file) {
     studies=createStudies(db,history,reject)
     const firstOpen=!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='before_sharing'").get()
     db.exec(`
+      CREATE TABLE IF NOT EXISTS strategy_exclusions (
+        memory_id TEXT NOT NULL, language TEXT NOT NULL, PRIMARY KEY(memory_id,language)
+      ) STRICT;
+      CREATE TRIGGER IF NOT EXISTS end_exclusions AFTER DELETE ON memory
+        BEGIN
+          DELETE FROM strategy_exclusions WHERE memory_id=OLD.id;
+        END;
       CREATE TABLE IF NOT EXISTS before_sharing (
         memory_id TEXT NOT NULL, language TEXT NOT NULL,
         same_plan INTEGER NOT NULL, same_study INTEGER NOT NULL, PRIMARY KEY(memory_id,language)
@@ -170,10 +180,15 @@ export function createMemory(file) {
   const columns = ['id',...properties,'createdAt','updatedAt']
   const list = db.prepare('SELECT '+columns.join(',')+' FROM memory ORDER BY position DESC')
   const lookup = db.prepare('SELECT language,kind,scope,createdAt FROM memory WHERE id=?')
+  const exclusions=db.prepare('SELECT language FROM strategy_exclusions WHERE memory_id=? ORDER BY language')
+  const exclude=db.prepare('INSERT INTO strategy_exclusions (memory_id,language) VALUES (?,?)')
+  const include=db.prepare('DELETE FROM strategy_exclusions WHERE memory_id=? AND language=?')
   const sharedCourses=db.prepare(`SELECT p.language,p.version,b.same_plan,b.same_study FROM plans p
     LEFT JOIN studies s ON s.language=p.language
     LEFT JOIN before_sharing b ON b.language=p.language AND b.memory_id=?
-    WHERE p.language<>? AND ((p.plan IS NOT NULL AND b.same_plan IS NOT 1)
+    WHERE p.language<>? AND NOT EXISTS (
+      SELECT 1 FROM strategy_exclusions WHERE memory_id=? AND language=p.language
+    ) AND ((p.plan IS NOT NULL AND b.same_plan IS NOT 1)
       OR (s.language IS NOT NULL AND b.same_study IS NOT 1))`)
   const localize=db.prepare("UPDATE memory SET scope='language', updatedAt=? WHERE id=?")
   const remove = db.prepare('DELETE FROM memory WHERE id=?')
@@ -190,7 +205,11 @@ export function createMemory(file) {
   const superseded = db.prepare('SELECT language,plan FROM plans WHERE plan IS NOT NULL AND language=COALESCE(?,language)')
 
   function read() {
-    return {revision:memoryRevision.get().revision,items:list.all().map(row=>({...row}))}
+    const items=list.all().map(row=>{
+      const blocked=row.scope==='all' && row.kind==='strategy' && exclusions.all(row.id).map(r=>r.language)
+      return {...row,...blocked.length && {excludedLanguages:blocked}}
+    })
+    return {revision:memoryRevision.get().revision,items}
   }
 
   function readPlan(language) {
@@ -264,13 +283,32 @@ export function createMemory(file) {
     history.updatePlan(invalidatePlan,language)
   }
 
-  function stopSharing(id,language) {
-    for (const row of sharedCourses.all(id,language)) {
+  function stopSharing(id,language,target) {
+    for (const row of sharedCourses.all(id,language,id)) {
+      if (target && row.language!==target) continue
       if (row.same_study) db.prepare('UPDATE studies SET version=? WHERE language=?').run(row.version+1,row.language)
       if (row.same_plan) history.updatePlan(db.prepare('UPDATE plans SET version=version+1 WHERE language=?'),row.language)
       else invalidate(row.language)
     }
-    db.prepare('DELETE FROM before_sharing WHERE memory_id=?').run(id)
+    db.prepare('DELETE FROM before_sharing WHERE memory_id=? AND language=coalesce(?,language)').run(id,target??null)
+    if (!target) db.prepare('DELETE FROM strategy_exclusions WHERE memory_id=?').run(id)
+  }
+
+  function permission(id,old,target,allow) {
+    if (old.kind!=='strategy' || old.scope!=='all' || old.language===target)
+      reject(409,'只能调整从其他语言借来的教法。')
+    const blocked=exclusions.all(id).some(r=>r.language===target)
+    if (allow!==blocked) reject(409,'使用范围已变化，请刷新。')
+    if (!allow) {
+      stopSharing(id,old.language,target)
+      exclude.run(id,target)
+    } else {
+      include.run(id,target)
+      // Work created while this language was excluded cannot depend on the suggestion.
+      db.prepare(`INSERT OR REPLACE INTO before_sharing
+        SELECT ?,p.language,1,s.language IS NOT NULL FROM plans p
+        LEFT JOIN studies s ON s.language=p.language WHERE p.language=?`).run(id,target)
+    }
   }
 
   function transaction(begin, execute) {
@@ -286,10 +324,11 @@ export function createMemory(file) {
     }
   }
 
-  function apply({op,id,item,text,version}) {
+  function apply({op,id,item,text,version,language}) {
     const now = new Date().toISOString()
     let createdAt = now
     let old
+    let retained=[]
     if (op==='adopt') {
       const source=readPlan(item.language)
       if (source.version!==version || !source.plan?.method?.trim()) reject(409,'原来的教法已变化，请重新查看。')
@@ -304,6 +343,8 @@ export function createMemory(file) {
     } else if (op !== 'add') {
       old = lookup.get(id)
       if (!old) reject(409,'该记忆已不存在，请刷新。')
+      if (op==='excludeLanguage' || op==='includeLanguage')
+        return permission(id,old,language,op==='includeLanguage')
       if (op==='localize') {
         if (old.kind!=='strategy' || old.scope!=='all') reject(409,'这条教法的使用范围已变化。')
         stopSharing(id,old.language)
@@ -312,6 +353,7 @@ export function createMemory(file) {
       }
       if (old.kind==='strategy' && old.scope==='all') {
         if (op==='replace') reject(409,'请先停止跨语言参考，再替换这条教法。')
+        if (op==='correct') retained=exclusions.all(id)
         stopSharing(id,old.language)
       }
       remove.run(id)
@@ -327,6 +369,7 @@ export function createMemory(file) {
     }
     const row = {id,...item,createdAt,updatedAt:now}
     insert.run(...columns.map(key=>row[key]))
+    for (const target of retained) exclude.run(id,target.language)
     return old
   }
 
