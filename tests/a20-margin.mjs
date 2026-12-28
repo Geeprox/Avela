@@ -10,6 +10,9 @@ const anchor='every Monday morning'
 const hint='说自己的习惯，可以用 On Monday mornings, I usually… 开个头。'
 const attempt='I walk to a café with my sister on Mondays.'
 const response='A Monday tradition! My sister and I used to share one pastry on the bus.'
+const threadStart='Give me a start, please.'
+const cue='What made you…'
+const pause='Let me finish.'
 
 export async function marginClass({page,provider,preview}) {
   const turns=[]
@@ -18,7 +21,9 @@ export async function marginClass({page,provider,preview}) {
     assert(tools.some(t=>t.name==='offer_hint'))
     const last=input.at(-1).content
     if(last===first) assert(tools.some(t=>t.name==='guide_lesson'))
-    const item=last==='OK.'?{type:'function_call',name:'offer_hint',status:'completed',
+    const item=last===threadStart || last===pause ? {type:'function_call',name:'leave_space',status:'completed',
+      arguments:JSON.stringify({hint:last===pause?'':cue})}:
+      last==='OK.'?{type:'function_call',name:'offer_hint',status:'completed',
       arguments:JSON.stringify({text:invitation,anchor,hint})}:
       last===first?{type:'function_call',name:'guide_lesson',status:'completed',arguments:JSON.stringify({text:opening,keep:true,direction:'让她分享自己的经历。'})}:
       {type:'message',role:'assistant',content:[{type:'output_text',text:response}]}
@@ -122,6 +127,40 @@ export async function marginClass({page,provider,preview}) {
     await mark.click()
     assert.equal(await mark.getAttribute('aria-pressed'),'false')
     await finish(true)
+    const pencil=page.locator('#spokenHint')
+    const send=async text=>{
+      await draft.fill(text)
+      await draft.press('Enter')
+    }
+    for (const [width,height,request,open] of [[320,568,threadStart,true],[390,844,threadStart,false],[1440,900,pause,false]]) {
+      await page.setViewportSize({width,height})
+      await send(request)
+      await page.getByPlaceholder('接着写…').waitFor({timeout:4000})
+      assert(turns.at(-1).canLeaveSpace)
+      assert(await draft.evaluate(el=>el===document.activeElement))
+      assert.equal(await pencil.isVisible(),request===threadStart)
+      assert(!(await page.locator('body').ariaSnapshot()).includes(cue))
+      const n=turns.length
+      if (open) {
+        await draft.fill('What')
+        await pencil.press('Enter')
+        assert.equal(await pencil.innerText(),cue)
+        assert.equal(await draft.inputValue(),'What')
+        assert(await pencil.evaluate(el=>{
+          const r=el.getBoundingClientRect()
+          return el===document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+        }))
+      }
+      assert.equal(turns.length,n)
+      await send('What made you choose Mondays?')
+      await page.getByPlaceholder('接着写…').waitFor({state:'hidden'})
+      await line(response)
+      const [prev,reply]=turns.at(-1).messages.slice(-2)
+      assert.equal(prev.text,request)
+      assert.equal(reply.openedHint,open?cue:undefined)
+      assert.equal(!!reply.afterHint,open)
+      assert.equal(await pencil.isVisible(),false)
+    }
     return {teacherReplies:turns.length,extraRequests:0}
   } finally {
     await page.goto('about:blank').catch(()=>{})

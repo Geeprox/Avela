@@ -27,6 +27,13 @@ const listeningTool={
   description:'当你想邀请对方先听再看时，可用这次调用直接回复，不另发文字。对方自己决定是否接通语音，也可以继续打字。尊重拒绝。',
   parameters:{type:'object',properties:{text:{type:'string',description:'给对方看的简短邀请，别提前写出要听的原句或答案。'}},required:['text'],additionalProperties:false}
 }
+const spaceTool={
+  type:'function',name:'leave_space',strict:true,
+  description:'把话留给正要自己说完的人。本次不发消息，不催她。可以只递给她一点能点开的帮助。她在等你带头、想听你回应或明确要完整说法时，直接回应。',
+  parameters:{type:'object',properties:{
+    hint:{type:'string',description:'想安静思考时用空串。只想要一点帮助时，写一个词、句首或小线索，单行最多 64 字。'}
+  },required:['hint'],additionalProperties:false}
+}
 const keepTool={
   type:'function',name:'keep_exchange',strict:true,
   description:'如果刚才的原话会改变你接下来怎么教，可以用这次调用直接回复。长对话中优先保留这段来回和对方接下来的反应，例如他纠正了你的猜测，或你想看看这次帮忙是否合适。仅限本课，不写入档案，不必每次用。',
@@ -158,6 +165,8 @@ function context(body, memories, live=false) {
       ...cue && {cue},
       ...learner && message.voice && message.overlapAfter===true && !message.contextOnly && {overlapAfter:true},
       ...learner && message.afterHint && {afterHint:true},
+      ...learner && message.afterHint && !message.contextOnly && message.openedHint &&
+        lessonLine(message.openedHint,120) && {openedHint:message.openedHint.trim()},
       ...teaching && (message.role==='assistant' || canGuide(body)) && message.keepExchange===true &&
         !message.gapBefore && !message.contextOnly && {keepExchange:true},
       ...message.gapBefore===true && {gapBefore:true},
@@ -398,6 +407,16 @@ function teachingInput({messages, memories, ...settings}, live, prior, body) {
   const selectedTurns=live ? window.take(liveByteBudget-Buffer.byteLength(content)) : messages
   const history=selectedTurns.map(m=>turn(m))
   if (live) limit=Math.min(6800,liveByteBudget-bytes(history))
+  // Same numbering as sources(), after sampling. Keep untrusted cue text out of instructions.
+  if (reportConditions) for (let i=selectedTurns.length-1;i>=0;i--) {
+    const cue=selectedTurns[i].openedHint
+    if (!cue) continue
+    const openedHints={...settings.openedHints,[i+1]:cue}
+    const candidate=prefix+JSON.stringify({...settings,openedHints})
+    if (Buffer.byteLength(candidate)>limit) break
+    settings.openedHints=openedHints
+    content=candidate
+  }
   if (advice) {
     for (const key of ['next','focus']) include(key,advice[key])
     if (!settings.longTerm?.connections) includeConnection()
@@ -448,6 +467,10 @@ function teachingOffer(output,tools) {
   try {args=JSON.parse(call.arguments)} catch {return}
   const {required}=tool.parameters
   if (!required.every(key=>typeof args?.[key]===tool.parameters.properties[key].type) || Object.keys(args).length!==required.length) return
+  if (tool===spaceTool) {
+    if (!lessonLine(args.hint,64)) return
+    return {space:{hint:args.hint.trim()}}
+  }
   const text=args.text.trim()
   if (!text || text.length>maxMessageChars || !text.isWellFormed() || text.includes('\0')) return
   if (tool===recording) {
@@ -589,6 +612,7 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
       if (body.canInviteListening===true) tools.push(listeningTool)
       if (body.canOfferHint===true) tools.push(hintTool)
       if (lesson.messages.at(-1)?.role==='user') {
+        if (body.canLeaveSpace===true && !body.opening && !lesson.comparison) tools.push(spaceTool)
         if (canGuide(body)) tools.push(guideTool(false))
         else if (body.canKeepExchange===true && body.memoryRevision!==null) tools.push(keepTool)
       }
@@ -598,6 +622,7 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
       ...model==='gpt-6.3-astra' && {reasoning:{effort:'low'}},
       ...tools.length && {tools,tool_choice:'auto',parallel_tool_calls:false},
       instructions: (lesson.intent==='free'?identity:teacher)+'\n'+teachingPolicy(lesson)+origins+
+        (tools.includes(spaceTool)?'\n对方正斟酌后半句时，可以用 leave_space 让她继续写，不必回一句“我等你”。要照顾她想自己试到哪一步。话已说完，哪怕很短，也可能正等着你带她往前聊。':'')+
         (tools.some(t=>t.name==='guide_lesson')?steer:'')+
         (tools.includes(recording)?soundPolicy:'')+(tools.includes(keepTool)?'\n长聊或换到语音时，中间的对话可能省略。若丢掉刚才那句话会让你用错帮法，优先用 keep_exchange 回答。也可以直接回答或给提示。':'')+
         '\n现在通过文字直接和学习者交流。只有本次随附的设置、获准使用的背景资料与文字，没有原声、相机或私人手记。除非被要求详细讲解，像口语一样只说一两句短话，开场也一样。纯文本，不用表情、列表或小标题。',

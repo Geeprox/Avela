@@ -103,11 +103,15 @@ export function markRepeats(messages) {
         if (key) examples.add(key)
       }
     }
-    for(const part of parts) if(role==='user' && part.recording?.line && ['ended','partial'].includes(part.recording.state)) {
-      examples.add(normalize(part.recording.line))
-    }
-    const together=parts.length>1 && role==='user' && examples.has(normalize(texts.at(-1)))
+    let together=false
     for (const part of parts) {
+      // A cue opened between two captions cannot explain the earlier words.
+      if (role==='user') {
+        if (part.recording?.line && ['ended','partial'].includes(part.recording.state))
+          examples.add(normalize(part.recording.line))
+        if (part.afterHint && typeof part.openedHint==='string') examples.add(normalize(part.openedHint))
+        if (part===parts[0] && parts.length>1) together=examples.has(normalize(texts.at(-1)))
+      }
       const matched=together || role==='user' && examples.has(normalize(part.text))
       result.push(matched ? {...part,possibleRepeat:true} : part)
     }

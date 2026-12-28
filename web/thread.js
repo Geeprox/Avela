@@ -162,8 +162,9 @@ export class Thread {
   #offer
   #working
   #spokenHint
-  #opened=false
-  #helped=new WeakSet()
+  #space=false
+  #opened
+  #helped=new WeakMap()
   #recordings=new WeakMap()
   #kept=new WeakSet()
   #shownHints = new WeakMap()
@@ -192,6 +193,7 @@ export class Thread {
   }
 
   beginAudio(language) {
+    if (this.#space) this.dismissOffer()
     this.spokenLanguage = language
     this.fragments = []
     this.boundary = this.entries.length
@@ -268,10 +270,12 @@ export class Thread {
   clearGuidance() {
     this.#working=undefined
     this.#spokenHint=undefined
-    this.#opened=false
+    this.#space=false
+    this.#opened=undefined
   }
 
   get spokenHint() { return this.#spokenHint }
+  get hasSpace() { return this.#space }
 
   guideLive(change,allowHint) {
     const {direction,keep,hint}=change??{}
@@ -283,14 +287,14 @@ export class Thread {
     const entry=piece ? this.#owners.get(piece) : this.entries.slice(this.start).findLast(item=>item.role==='user' && hasWords.test(item.text))
     if (keep && (!entry || piece?.late || entry.language!==this.spokenLanguage || entry.rolePlay!==this.rolePlay)) return
     this.#working={language:this.spokenLanguage,direction:direction.trim(),...keep && (piece?{piece}:{entry})}
-    this.#spokenHint=allowHint && hint ? {hint:hint.trim()} : undefined
+    this.#spokenHint=allowHint && hint ? {hint:hint.trim(),language:this.spokenLanguage} : undefined
     return {updated:true,kept:keep,offered:!!this.#spokenHint}
   }
 
   openSpokenHint(offer) {
     if (!offer || offer!==this.#spokenHint || offer.open) return
     offer.open=true
-    this.#opened=true
+    this.#opened=offer
     const term=normalize(offer.hint)
     if(!this.#printed.has(term))this.#printed.set(term,this.#printed.size+1)
     return offer.hint
@@ -303,6 +307,7 @@ export class Thread {
   dismissOffer() {
     this.#offer=undefined
     this.#spokenHint=undefined
+    this.#space=false
   }
 
   setRolePlay(active) {
@@ -322,12 +327,13 @@ export class Thread {
   }
 
   write(role,text,language,offer) {
+    this.#space=false
     this.#offer=role==='assistant' ? offer : undefined
     this.#spokenHint=undefined
     this.entries.push({role,text,language,...this.rolePlay && {rolePlay:this.rolePlay}})
     if (role==='user' && this.#opened) {
-      this.#helped.add(this.entries.at(-1))
-      this.#opened=false
+      if (language===this.#opened.language) this.#helped.set(this.entries.at(-1),this.#opened)
+      this.#opened=undefined
     }
     if(role==='user') this.#exposed.set(this.entries.at(-1),this.#printed.size)
   }
@@ -335,13 +341,21 @@ export class Thread {
   restoreDraft() {
     const entry=this.entries.at(-1)
     if (entry?.role!=='user' || entry.voice) return
-    if (this.entries.length>this.start && this.#helped.has(entry)) this.#opened=true
+    if (this.entries.length>this.start && this.#helped.has(entry)) this.#opened=this.#helped.get(entry)
     this.entries.pop()
     this.start=Math.min(this.start,this.entries.length)
   }
 
-  reply({text,offer,keepExchange,guidance},language) {
+  reply({text,offer,keepExchange,guidance,space},language) {
     const previous=this.entries.length>this.start && this.entries.at(-1)
+    // No invented teacher turn. The learner may continue, change topic or leave.
+    if (space && text===undefined) {
+      if (previous?.role!=='user' || previous.language!==language || previous.rolePlay!==this.rolePlay ||
+          !lessonLine(space.hint,64)) return
+      this.#space=true
+      this.#spokenHint=space.hint ? {hint:space.hint.trim(),language} : undefined
+      return
+    }
     this.write('assistant',text,language,offer)
     if (guidance && lessonLine(guidance.direction) && typeof guidance.keep==='boolean' &&
         previous?.role==='user' && previous.language===language && previous.rolePlay===this.rolePlay)
@@ -357,7 +371,7 @@ export class Thread {
     this.fragments = null
     this.setRolePlay(false)
     this.#shownHints = new WeakMap()
-    this.#helped = new WeakSet()
+    this.#helped = new WeakMap()
     this.#recordings = new WeakMap()
     this.#kept = new WeakSet()
     this.#printed.clear()
@@ -379,8 +393,13 @@ export class Thread {
     if (role==='user' && !late && hasWords.test(delta)) {
       this.#spokenHint=undefined
       if (this.#opened) {
-        this.#helped.add(this.fragments.at(-1))
-        this.#opened=false
+        // A hint can be opened mid-utterance. It cannot apply to earlier words.
+        const part=this.fragments.at(-1)
+        if (this.spokenLanguage===this.#opened.language) {
+          part.separate=true
+          this.#helped.set(part,this.#opened)
+        }
+        this.#opened=undefined
       }
     }
     if (late) {
@@ -422,7 +441,7 @@ export class Thread {
       }
       if (item.role==='user') {
         const entry=this.entries.at(-1)
-        if (this.#helped.has(item)) this.#helped.add(entry)
+        if (this.#helped.has(item)) this.#helped.set(entry,this.#helped.get(item))
         this.#exposed.set(entry,Math.min(item.exposed,this.#exposed.get(entry)??Infinity))
         this.#carryTurn(item,entry,redrawn)
       }
@@ -449,13 +468,14 @@ export class Thread {
   }
 
   #withHints(entries,language) {
-    let afterHint=false
+    let openedHint
     return entries.map((entry,i)=>{
       const previous=entries[i-1]
-      afterHint=entry.role==='user' && (!language || language===entry.language) &&
-        (this.#helped.has(entry) || previous && previous.language===entry.language && previous.rolePlay===entry.rolePlay &&
-        (this.#shownHints.has(previous) || afterHint && previous.voice && entry.voice))
-      if (afterHint) return {...entry,afterHint:true}
+      const follows=previous && previous.language===entry.language && previous.rolePlay===entry.rolePlay
+      const continued=follows && previous.voice && entry.voice && openedHint
+      openedHint=entry.role==='user' && (!language || language===entry.language) &&
+        (this.#helped.get(entry)?.hint || follows && this.#shownHints.get(previous) || continued)
+      if (openedHint) return {...entry,afterHint:true,openedHint}
       const shownHint=this.#shownHints.get(entry)
       if (shownHint && (!language || language===entry.language)) return {...entry,shownHint}
       return entry
@@ -515,7 +535,10 @@ export class Thread {
         if (eligibleLesson && intent==='learn' && entry.language===language && !contextOnly && shown[index].recording)
           message.recording=shown[index].recording
         if (possibleRepeat) message.possibleRepeat=true
-        if (afterHint && !contextOnly) message.afterHint=true
+        if (afterHint && !contextOnly) {
+          message.afterHint=true
+          if (lessonLine(shown[index].openedHint,120)) message.openedHint=shown[index].openedHint
+        }
         if (message.text.trim()) messages.push(message)
         i=end
       }

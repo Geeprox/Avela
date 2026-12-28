@@ -384,19 +384,27 @@ function transcript(items) {
 }
 
 const pencil=$('spokenHint')
+const writeHere=$('draft').placeholder
+function availableHint() {
+  if (folio.open() || pending || preview || mode!=='learn') return
+  if (voice ? voice.phase==='active' && !voice.byEar : writing && thread.hasSpace) return thread.spokenHint
+}
 function renderSpokenHint() {
-  const offer=voice?.phase==='active' && !voice.byEar && !folio.open() && thread.spokenHint
+  const offer=availableHint()
+  const continuing=writing && !voice && !pending && thread.hasSpace
+  $('draft').placeholder=continuing ? '接着写…' : writeHere
+  $('draft').setAttribute('aria-label',continuing?'接着写':'写给 Elena')
   pencil.hidden=!offer
   const text=offer ? offer.open ? offer.hint : '看提示' : ''
   if (text!==pencil.textContent) pencil.textContent=text
   pencil.classList.toggle('ink',!!offer?.open)
   if (!offer) {pencil.onclick=null;return}
   pencil.onclick=()=>{
-    if (voice?.phase!=='active' || voice.byEar || document.hidden || $('sheet').open || offer!==thread.spokenHint) return
+    if (document.hidden || $('sheet').open || offer!==availableHint()) return
     if (offer.open) thread.dismissOffer()
     else {
       const hintOpened=thread.openSpokenHint(offer)
-      if (hintOpened) voice.session.inform({hintOpened},true)
+      if (hintOpened && voice) voice.session.inform({hintOpened},true)
     }
     renderSpokenHint()
   }
@@ -1096,7 +1104,8 @@ async function send(opening=false) {
     const canInviteListening=!!(window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia)
     desk.begin()
     if(!opening || !studio.current()) desk.consider(true)
-    const result = await api('chat',{...context(),...classroomFacts(),opening,canInviteListening,canOfferHint:true},request.signal)
+    const result = await api('chat',{...context(),...classroomFacts(),opening,canInviteListening,canOfferHint:true,
+      canLeaveSpace:!opening},request.signal)
     if (request.signal.aborted) throw new Error('Cancelled')
     journal.invalidate(true)
     thread.reply(result,language)
