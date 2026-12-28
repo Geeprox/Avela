@@ -138,6 +138,8 @@ export function responseConditions(message) {
   const recording=playback(message?.recording)
   const transcriptOnly=recording && (message.voice===true || message.source==='voice')
   return {...recording && {recording},...transcriptOnly && {transcriptOnly:true},...message?.afterHint===true && {afterHint:true},
+    ...message?.hintAvailable===true && !message.afterHint && {hintAvailable:true},
+    ...message?.afterSpace===true && !message.gapBefore && {afterSpace:true},
     ...message?.possibleRepeat===true && {possibleRepeat:true},
     ...message?.gapBefore===true && {gapBefore:true}}
 }

@@ -59,14 +59,16 @@ function observed(item) {
 export function cueLabels(query) {
   const captions=/字幕|文字|\b(?:captions?|subtitles?)\b/i.test(query)
   const sound=/声音|播放|\b(?:audio|playback)\b/i.test(query)
-  const timing=/重叠|插话|打断|抢话|overlap|interrupt/i.test(query)
+  const timing=/重叠|插话|打断|抢话|留白|等我|说完|overlap|interrupt|wait|finish/i.test(query)
   const help=/提示|跟读|示范|复述|hint|repea|imitat/i.test(query)
   if (!captions && !sound && !timing && !help) return ()=>''
   return item=>{
     const cue=item.provenance?.source==='voice' && voiceCue(item.provenance.cue)
     const after=timing && observedOverlapAfter(item) && '发言重叠 插话 打断 抢话 overlap interrupt'
-    const conditions=help && observedConditions(item)
-    const notes=[conditions?.afterHint && '提示 hint',conditions?.possibleRepeat && '示范 复述 跟读 repeat imitated',after]
+    const conditions=observedConditions(item)
+    const notes=[help && conditions.afterHint && '提示 hint',help && conditions.hintAvailable && '提示入口 hint available',
+      help && conditions.possibleRepeat && '示范 复述 跟读 repeat imitated',
+      timing && conditions.afterSpace && '留白 等我 说完 wait finish',after]
     if (!cue) return notes.filter(Boolean).join(' ')
     return [
       captions && cue.text==='available' && '有字幕 文字曾显示 caption captions on subtitle subtitles available',

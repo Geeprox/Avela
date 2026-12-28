@@ -43,10 +43,19 @@ function canGuide(body) {
   return body.canGuide===true && body.intent==='learn' && !body.comparison &&
     Number.isSafeInteger(body.memoryRevision) && body.memoryRevision>=0
 }
-function guideTool(live) {
-  const properties={
+const guidanceFields={
     direction:{type:'string',description:'留给本课下次接话的简短意图或待确认之处，最多 160 字。空串撤掉。不要写推理过程、个人信息或能力结论。'},
     keep:{type:'boolean',description:'换媒介或长聊时，是否优先带上本人刚说的这段原话及前后回应。替换上次选择。'},
+}
+function withGuidance(tool) {
+  const guidance={type:['object','null'],description:'可选。想听她自己补充时，可以一起留下想了解的事。填 null 沿用原状。',
+    properties:guidanceFields,required:Object.keys(guidanceFields),additionalProperties:false}
+  const properties={...tool.parameters.properties,guidance}
+  return {...tool,parameters:{...tool.parameters,properties,required:Object.keys(properties)}}
+}
+function guideTool(live) {
+  const properties={
+    ...guidanceFields,
     ...live ? {hint:{type:'string',description:'留在一旁，让本人按需看的一个词、句首或小线索。单行，最多 64 字。不用、拒绝或要撤下时填空串。'}} :
       {text:{type:'string',description:'直接回复本人的话，不念出教案。'}}
   }
@@ -153,6 +162,11 @@ function context(body, memories, live=false) {
     if (message.text.length > maxMessageChars) throw error(400, '单条发言过长，请拆成几段。')
     if (message.voice !== undefined && typeof message.voice !== 'boolean') throw error(400, '发言来源有误。')
     const learner=teaching && message.role==='user'
+    const prior=messages[index-1]
+    const report=learner && !settings.comparison && !message.contextOnly
+    const afterSpace=report && message.afterSpace===true && !message.gapBefore &&
+      prior?.role==='user' && prior.leftSpace===true && !prior.contextOnly &&
+      !prior.voice && prior.rolePlay===message.rolePlay
     if (learner && message.afterHint!==undefined && typeof message.afterHint!=='boolean')
       throw error(400,'提示的呈现信息无效。')
     let cue
@@ -165,6 +179,9 @@ function context(body, memories, live=false) {
       ...cue && {cue},
       ...learner && message.voice && message.overlapAfter===true && !message.contextOnly && {overlapAfter:true},
       ...learner && message.afterHint && {afterHint:true},
+      ...report && !message.voice && message.leftSpace===true && {leftSpace:true},
+      ...afterSpace && {afterSpace:true},
+      ...report && !message.afterHint && message.hintAvailable===true && {hintAvailable:true},
       ...learner && message.afterHint && !message.contextOnly && message.openedHint &&
         lessonLine(message.openedHint,120) && {openedHint:message.openedHint.trim()},
       ...teaching && (message.role==='assistant' || canGuide(body)) && message.keepExchange===true &&
@@ -193,21 +210,28 @@ function turn({role,text,gapBefore},omitted=false) {
 }
 
 function sources(messages,teaching) {
+  const leftSpace=[],afterSpace=[],hintAvailable=[]
   const typed=[],transcribed=[],plays={},cues={},overlapAfter=[],afterHint=[],possibleRepeat=[]
   for (const [i,m] of messages.entries()) {
     if (m.voice===true) transcribed.push(i+1)
     if (m.overlapAfter) overlapAfter.push(i+1)
     if (teaching && m.role==='user' && !m.contextOnly) {
       if (m.afterHint) afterHint.push(i+1)
+      if (m.leftSpace) leftSpace.push(i+1)
+      if (m.afterSpace && !m.gapBefore && leftSpace.at(-1)===i) afterSpace.push(i+1)
+      if (m.hintAvailable) hintAvailable.push(i+1)
       if (m.possibleRepeat) possibleRepeat.push(i+1)
     }
     if (m.voice===false) typed.push(i+1)
     if (m.rolePlay) (plays[m.rolePlay]??=[]).push(i+1)
     if (m.cue && followsVoice(m,messages[i-1])) cues[i+1]=m.cue
   }
-  if (!typed.length && !transcribed.length && !Object.keys(plays).length && !afterHint.length && !possibleRepeat.length) return ''
+  if (!typed.length && !transcribed.length && !Object.keys(plays).length && !afterHint.length && !possibleRepeat.length &&
+      !leftSpace.length && !hintAvailable.length) return ''
   return '\n课堂资料之后的发言从 1 开始编号。typed 为文字，transcribed 为语音转写，未标记的来源未知。转写不能证明原声播放、字幕可见或对方听清。plays 按情境编号列出当时的发言。与当前 rolePlay 不同的情境已经退出，仍可接着讨论原话。尊重最新意愿，台词不代表本人经历。\n'+
     JSON.stringify({typed,transcribed,plays,...Object.keys(cues).length && {cues},...overlapAfter.length && {overlapAfter},
+      ...leftSpace.length && {leftSpace},...afterSpace.length && {afterSpace},
+      ...hintAvailable.length && {hintAvailable},
       ...afterHint.length && {afterHint},...possibleRepeat.length && {possibleRepeat}})
 }
 
@@ -364,7 +388,8 @@ function teachingInput({messages, memories, ...settings}, live, prior, body) {
     if (item.basis && cited.has(factKey(item))) return
     if (key==='history' && item.basis==='observed') {
       const pattern=JSON.stringify([item.skill,item.finding,item.support,item.help,item.reliability,item.provenance?.source,item.provenance?.cue,item.provenance?.overlapAfter,
-        item.provenance?.afterHint,item.provenance?.possibleRepeat,item.provenance?.gapBefore,item.provenance?.recording])
+        item.provenance?.afterHint,item.provenance?.hintAvailable,item.provenance?.afterSpace,
+        item.provenance?.possibleRepeat,item.provenance?.gapBefore,item.provenance?.recording])
       if (patterns.has(pattern)) return
       patterns.add(pattern)
     }
@@ -466,10 +491,17 @@ function teachingOffer(output,tools) {
   let args
   try {args=JSON.parse(call.arguments)} catch {return}
   const {required}=tool.parameters
-  if (!required.every(key=>typeof args?.[key]===tool.parameters.properties[key].type) || Object.keys(args).length!==required.length) return
-  if (tool===spaceTool) {
+  if (!required.every(key=>key==='guidance' ? args?.guidance!==undefined :
+      typeof args?.[key]===tool.parameters.properties[key].type) || Object.keys(args).length!==required.length) return
+  let follow={}
+  if (args.guidance!=null) {
+    const {direction,keep}=args.guidance
+    if (!lessonLine(direction) || typeof keep!=='boolean' || Object.keys(args.guidance).length!==2) return
+    follow={guidance:{direction:direction.trim(),keep}}
+  }
+  if (tool.name===spaceTool.name) {
     if (!lessonLine(args.hint,64)) return
-    return {space:{hint:args.hint.trim()}}
+    return {space:{hint:args.hint.trim()},...follow}
   }
   const text=args.text.trim()
   if (!text || text.length>maxMessageChars || !text.isWellFormed() || text.includes('\0')) return
@@ -483,7 +515,7 @@ function teachingOffer(output,tools) {
     {text,guidance:{direction:args.direction.trim(),keep:args.keep}} : {text}
   const {anchor,hint}=args
   if (hint.length>120 || !visibleLine(hint) || !locatable(text,anchor)) return {text}
-  return {text,offer:{anchor,hint:hint.trim()}}
+  return {text,offer:{anchor,hint:hint.trim()},...follow}
 }
 
 function extractReply(data, {structured=false,tools=[]}={}) {
@@ -610,9 +642,10 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
     if (body.intent==='learn') {
       if (body.canOfferClip===true && !lesson.comparison) tools.push(recording)
       if (body.canInviteListening===true) tools.push(listeningTool)
-      if (body.canOfferHint===true) tools.push(hintTool)
+      const follow=canGuide(body) && body.canLeaveSpace===true && !body.opening
+      if (body.canOfferHint===true) tools.push(follow?withGuidance(hintTool):hintTool)
       if (lesson.messages.at(-1)?.role==='user') {
-        if (body.canLeaveSpace===true && !body.opening && !lesson.comparison) tools.push(spaceTool)
+        if (body.canLeaveSpace===true && !body.opening && !lesson.comparison) tools.push(follow?withGuidance(spaceTool):spaceTool)
         if (canGuide(body)) tools.push(guideTool(false))
         else if (body.canKeepExchange===true && body.memoryRevision!==null) tools.push(keepTool)
       }

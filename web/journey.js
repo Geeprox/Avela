@@ -114,6 +114,7 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
     const conditions=observedConditions(item)
     const before=[
       conditions.afterHint && '展开过提示',
+      conditions.hintAvailable && '提示可用',
       conditions.possibleRepeat && '与示范或材料同句',
       conditions.gapBefore && '上文有省略',
       cue?.text==='available' && '文字曾显示',

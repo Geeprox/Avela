@@ -447,7 +447,21 @@ function markedLine(text,offer) {
   line.replaceChildren(text.slice(0,at),mark,text.slice(at+anchor.length))
 }
 
+function observeHint() {
+  if (mode!=='learn' || pending || preview || comparison || document.hidden || $('sheet').open || folio.open()) return
+  const offer=availableHint() || markedOffer
+  if (!offer || offer.open) return
+  const el=offer===markedOffer ? $('line').querySelector('.pencil') : pencil
+  if (!el || el.hidden) return
+  for (const r of el.getClientRects()) {
+    if (r.width && r.height && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))) {
+      thread.offerVisible(offer)
+      break
+    }
+  }
+}
 function observePrompt() {
+  observeHint()
   if (voice?.phase!=='active' || !voice.withHistory || !voice.teaching) return
   const obscured=document.hidden || $('sheet').open || folio.showingEarlier()
   const text=$('line').hidden ? 'hidden' : obscured ? 'unknown' : 'available'
@@ -455,6 +469,7 @@ function observePrompt() {
 }
 document.addEventListener('visibilitychange',observePrompt)
 $('sheet').addEventListener('close',observePrompt)
+$('content').addEventListener('scroll',observeHint,{passive:true})
 
 const sentences=typeof Intl.Segmenter==='function' && new Intl.Segmenter(undefined,{granularity:'sentence'})
 function currentSentence(words) {

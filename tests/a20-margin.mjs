@@ -22,9 +22,9 @@ export async function marginClass({page,provider,preview}) {
     const last=input.at(-1).content
     if(last===first) assert(tools.some(t=>t.name==='guide_lesson'))
     const item=last===threadStart || last===pause ? {type:'function_call',name:'leave_space',status:'completed',
-      arguments:JSON.stringify({hint:last===pause?'':cue})}:
+      arguments:JSON.stringify({hint:last===pause?'':cue,guidance:{direction:'听她想问什么。',keep:true}})}:
       last==='OK.'?{type:'function_call',name:'offer_hint',status:'completed',
-      arguments:JSON.stringify({text:invitation,anchor,hint})}:
+      arguments:JSON.stringify({text:invitation,anchor,hint,guidance:null})}:
       last===first?{type:'function_call',name:'guide_lesson',status:'completed',arguments:JSON.stringify({text:opening,keep:true,direction:'让她分享自己的经历。'})}:
       {type:'message',role:'assistant',content:[{type:'output_text',text:response}]}
     return Response.json({status:'completed',output:[item]})
@@ -70,6 +70,7 @@ export async function marginClass({page,provider,preview}) {
     assert.equal(await mark.count(),0)
     const {messages}=turns.at(-1)
     assert.equal(!!messages.at(-1).afterHint,opened)
+    assert.equal(!!messages.at(-1).hintAvailable,!opened)
     assert.equal(messages.at(-2).text.includes(hint),opened)
     assert.deepEqual(messages.filter(m=>m.role==='user').map(m=>m.text),[first,'OK.',attempt])
     assert(!(await page.locator('body').innerText()).includes(hint))
@@ -157,6 +158,9 @@ export async function marginClass({page,provider,preview}) {
       await line(response)
       const [prev,reply]=turns.at(-1).messages.slice(-2)
       assert.equal(prev.text,request)
+      assert(prev.leftSpace && prev.keepExchange && reply.afterSpace)
+      assert.equal(turns.at(-1).lessonDirection,'听她想问什么。')
+      assert.equal(!!reply.hintAvailable,request===threadStart && !open)
       assert.equal(reply.openedHint,open?cue:undefined)
       assert.equal(!!reply.afterHint,open)
       assert.equal(await pencil.isVisible(),false)

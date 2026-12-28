@@ -4,7 +4,7 @@ A personal language teacher with a live voice classroom, text chat, and a learni
 
 **Avela 是一间私人语言教室。** 你可以直接开口，也可以让 Elena 先来。她能带你聊一件真正在意的事，听听你在哪里卡住，再决定要给一句提示、换种问法，还是把话留给你说。
 
-想自己把话说完，可以让 Elena 等一等。需要一个开头时，她可以留个「看提示」。点不点都能接着说或写。
+一时想不起怎么说，可以让 Elena 等一等，或给个开头。想自己试试，直接接着说就好。
 
 ![模拟课里指着菜单询问能否分享，布景和菜品都是测试示例](docs/a25-table.jpg)
 

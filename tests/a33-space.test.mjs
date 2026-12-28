@@ -43,7 +43,8 @@ test('T2 自己组织、只要开头或请老师接话均可。未声明支持�
     assert.equal(t.spokenHint?.hint,hint||undefined)
     t.write('user',answer,language)
     assert(!t.hasSpace && !t.spokenHint)
-    assert.deepEqual(t.context(lesson),[user('How…'),user(answer)])
+    assert.deepEqual(t.context(lesson),[{...user('How…'),leftSpace:true},{...user(answer),afterSpace:true}])
+    assert.deepEqual(t.entries.map(({role,text})=>[role,text]),[['user','How…'],['user',answer]])
   }
   for (const changes of [{intent:'free'},{canLeaveSpace:false},{comparison:true},{opening:true,messages:[]}]) {
     const {provider,calls}=service([space('')])
@@ -65,7 +66,7 @@ test('T6 同一句回答看过不同部分。只给本课实际展开的线索�
     t.restoreDraft()
     t.write('user',answer,language)
     const messages=t.context(lesson)
-    assert.deepEqual(messages.at(-1),{...user(answer),afterHint:true,openedHint:hint})
+    assert.deepEqual(messages.at(-1),{...user(answer),afterSpace:true,afterHint:true,openedHint:hint})
     assert(!t.context({...lesson,memoryRevision:null}).some(m=>m.openedHint))
     assert(!t.context({...lesson,intent:'free'}).some(m=>m.openedHint))
     const {provider,calls}=service()
