@@ -34,6 +34,22 @@ test('T9 只有参加了当前比较，老师才能在比较中选择留白或�
   }
 })
 
+test('T9 近期结果反转，较早的反例在有限篇幅下仍保留媒介、顺序和是否经过澄清',()=>{
+  const date=d=>new Date(Date.UTC(2026,0,d)).toISOString()
+  const sourceId='letter'
+  const source={basis:'observed',skill:'改约',finding:'给了备选时间',
+    support:'prompted',provenance:{id:sourceId,source:'text',at:date(1)}}
+  const trials=[{method:methods[0],source,sourceId,windowMs:16000}]
+  const checks=Array.from({length:18},(_,i)=>({sourceId,at:date(i+2),gapMs:(i+1)*86400000,
+    elapsedMs:5000,medium:'voice',exchange:i?'missed':'repaired',status:i?'notYet':'independent',
+    material:'new',help:'none'}))
+  const brief=guidance({language,study:{...study,trials,checks}},true,1550).study
+  assert(brief.omitted)
+  assert.deepEqual(brief.trials[0].checks.slice(0,2).map(c=>c.exchange),['missed','repaired'])
+  assert.equal(brief.trials[0].checks[1].at,date(2))
+  assert.equal(brief.trials[0].checks[1].medium,'voice')
+})
+
 test('T9 作答时长只随同意比较的备课请求传递，缺失、迟到和撤回不补零',()=>{
   const t=new Thread()
   const snapshot=extra=>t.context({...options,identify:true,reflection:true,...extra}).map(m=>m.windowMs)

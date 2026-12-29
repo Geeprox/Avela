@@ -69,8 +69,9 @@ export async function teach({path,input,signal,vault,exchange,provider=teacher})
     return {record,usage:answer.usage}
   }
   if (followUp) {
-    const {task,usage,status,feedback}=answer
-    const {result}=await exchange('finish',{...guard,checked:prior.version,result:{task,usage,status,feedback}})
+    const {task,usage,status,feedback,medium,exchange:outcome}=answer
+    const {result}=await exchange('finish',{...guard,checked:prior.version,result:{task,usage,status,feedback,
+      ...medium && {medium,exchange:outcome}}})
     return result
   }
   if (learnerSession || Number.isSafeInteger(memoryRevision))

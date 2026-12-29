@@ -143,14 +143,15 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
       '<button aria-pressed="'+(filter===key)+'" data-act="filterMemory" data-value="'+key+'">'+
       esc(key==='current'?lang:'全部语言')+'</button>').join('')+'</div>'
     show('Elena 的记忆',
-      '<div class="journal-lead"><p>你希望我记住什么？</p><small>'+(nas()==='server'?'保存在服务端。':nas()?'保存在 NAS。':'在这台 Mac 上保存。')+'上课时会把相关记录发给模型。</small></div>'+
+      '<div class="journal-lead"><small>'+(nas()==='server'?'保存在服务端。':nas()?'保存在 NAS。':'在这台 Mac 上保存。')+'上课时只向模型提供相关记录。</small></div>'+
       (message ? '<p class="journal-message" role="status">'+esc(message)+'</p>' : '')+
       privateButton +
       (paused ? '<p class="sub">下次对话恢复使用记忆。</p>' :
         (manage?'<div class="journal-actions">'+button('addMemory','告诉 Elena','primary','edit')+
+        button('schedule','时间安排','outline','clock')+
         (canReview()?button('reflect',review?'查看整理':'整理对话','outline','spark'):'')+'</div>':'')+
         (snapshot.items.length ? tabs+(list || '<p class="sub">这门语言还没有记录。</p>') :
-          '<p class="journal-empty">比如「我在想词时，请等一等。」</p>')+
+          '<p class="journal-empty">'+(snapshot.priority?'暂无其他记忆。':'还没有记下内容。')+'</p>')+
         '<div class="journal-options"><label class="private-option"><input type="checkbox" role="switch" id="autoReflect" '+(automatic?'checked':'')+'>打开回顾时自动整理</label>'+
         '<p class="sub">确认后才会保存。</p></div>')+
       button('notes','私人手记','journal-link','book'))
@@ -166,6 +167,19 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
       '<textarea id="sharedMethod" maxlength="600" data-version="'+record.version+'">'+esc(method)+'</textarea>'+
       '<p class="sub">只分享上面这段话。每门语言的表现单独记录。可在教师记忆里收回。</p>'+
       button('approveMethod','允许参考','primary','check')+button('plan','返回'))
+  }
+  function schedule() {
+    if(!open() || paused || busy() || !snapshot)return
+    const p=snapshot.priority
+    show('时间安排',
+      '<label for="timeBudget">最近想怎么学？</label>'+
+      '<textarea id="timeBudget" maxlength="300" placeholder="每天有十五分钟。下个月去日本，想多练日语，英语偶尔聊聊就好。" dir="auto">'+esc(p?.text || '')+'</textarea>'+
+      '<label for="priorityLanguages">适用语言，用顿号分隔</label>'+
+      '<input id="priorityLanguages" type="text" dir="auto" autocomplete="off" placeholder="如英语、日语" value="'+
+      esc(p?.languages.join('、')||language())+'">'+
+      button('saveSchedule','保存','primary','check')+(p?button('clearSchedule','移除安排','journal-link'):'')+
+      button('journal','返回','journal-link'))
+    $('timeBudget').focus({preventScroll:true})
   }
   function editor(id) {
     const item = snapshot.items.find(x=>x.id===id)
@@ -264,6 +278,18 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
     },
     confirmSkipMethod:id=>commit([{op:'excludeLanguage',language:language(),id}],revision()),
     restoreMethod:id=>commit([{op:'includeLanguage',language:language(),id}],revision()),
+    schedule,
+    saveSchedule(){
+      if(!open() || !$('priorityLanguages'))return
+      const text=$('timeBudget').value.trim()
+      const languages=[...new Set($('priorityLanguages').value.split(/[、,，;；\n]/u).map(s=>s.trim()).filter(Boolean))]
+      if(!text || !languages.length) {
+        $('journalError').textContent=text?'请写下适用的语言。':'请写下你的安排。'
+        return $(text?'priorityLanguages':'timeBudget').focus()
+      }
+      return commit([{op:'prioritize',text,languages}],revision())
+    },
+    clearSchedule(){if(open() && $('priorityLanguages'))return commit([{op:'prioritize',text:'',languages:[]}],revision())},
     addMemory:()=>editor(), editMemory:editor, forgetMemory:remove,
     confirmForget:id=>commit([{op:'delete',id}],snapshot.revision),
     storeMemory(id) {

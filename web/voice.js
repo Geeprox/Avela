@@ -46,7 +46,7 @@ async function recall(item, lookup, signal) {
   return unavailable
 }
 
-export function createVoice({audio, exchange, onEvent, lookup, onLevels,offerRecording,guideLesson}) {
+export function createVoice({audio, exchange, onEvent, lookup, onLevels,offerRecording,guideLesson,offerPartner,reviseSheet}) {
   const controller = new AbortController()
   const {signal} = controller
   const tasks = new Map()
@@ -252,6 +252,19 @@ export function createVoice({audio, exchange, onEvent, lookup, onLevels,offerRec
             guided=task.order
             outputs[i]=JSON.stringify(applied)
           }
+        } catch {}
+      } else if(item.name==='revise_sheet' && reviseSheet && task.revision===learnerRevision &&
+         task.items.length===1 && (!item.status || item.status==='completed') &&
+         typeof item.arguments==='string' && item.arguments.length<=8192) {
+        try {
+          const applied=reviseSheet(JSON.parse(item.arguments))
+          if(applied)outputs[i]=JSON.stringify(applied)
+        } catch {}
+      } else if(item.name==='offer_partner' && offerPartner && task.revision===learnerRevision &&
+         task.items.length===1 && (!item.status || item.status==='completed') &&
+         typeof item.arguments==='string' && item.arguments.length<=4096) {
+        try {
+          if (offerPartner(JSON.parse(item.arguments))) outputs[i]=JSON.stringify({offered:true,accepted:false})
         } catch {}
       } else if(item.name==='offer_recording' && offerRecording && task.revision===learnerRevision && !offered &&
          (!item.status || item.status==='completed') && typeof item.arguments==='string' && item.arguments.length<=2048) {

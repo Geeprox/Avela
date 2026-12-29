@@ -5,6 +5,23 @@ const choices=values=>({type:'string',enum:values})
 const layouts=['list','route','note','board','ticket','ledger']
 const changes=['show','keep','clear','prepare','reveal','discard']
 const maxRows=32
+export const ideasSchema={type:'array',maxItems:3,items:{type:'string'}}
+export function teachingIdeas(rows) {
+  if(Array.isArray(rows) && rows.length<=ideasSchema.maxItems &&
+    rows.every(s=>line(s,120,true) && !/[\p{Bidi_Control}\p{Cc}]/u.test(s))) return rows
+}
+export function observedSpeech(message) {
+  const copy={role:message.role,text:message.text.slice(-360)}
+  if(message.voice===true) copy.voice=true
+  if(message.gapBefore===true || message.text.length>360)copy.gapBefore=true
+  if(message.role==='user') {
+    for(const k of ['afterHint','possibleRepeat','overlapAfter','afterSpace','leftSpace','hintAvailable']) {
+      if(message[k]===true)copy[k]=true
+    }
+    if(copy.afterHint)delete copy.hintAvailable
+  }
+  return copy
+}
 export const forecastSchema=object({
   change:choices(changes),brief:text,
   background:object({change:choices(changes),view:text}),
@@ -13,6 +30,43 @@ export const forecastSchema=object({
 const materialSchema=object({layout:choices(layouts),kicker:text,title:text,
   rows:{type:'array',minItems:1,maxItems:maxRows,items:object({section:text,label:text,detail:text,aside:text})}})
 const integer=(minimum,maximum)=>({type:'integer',minimum,maximum})
+const maxQuotes=6
+export const continuitySchema={
+  remember:{type:'array',maxItems:maxQuotes,items:integer(0,17)},
+  revise:{type:'array',maxItems:8,items:object({index:integer(0,maxRows-1),was:text,label:text,detail:text,aside:text})}
+}
+function quote(m) {
+  return m && ['assistant','user'].includes(m.role) && !m.gapBefore && line(m.text,200,true)
+}
+function validQuotes(rows) {
+  return Array.isArray(rows) && rows.length<=maxQuotes && rows.every(m=>exact(m,['text','role']) && quote(m))
+}
+// References can select complete lines, never generate commitments or attach private fields.
+export function carryQuotes(indices,prior=[],recent=[]) {
+  if(!Array.isArray(indices) || indices.length>maxQuotes || new Set(indices).size!==indices.length ||
+    !validQuotes(prior) || !Array.isArray(recent))return
+  const pool=[...prior,...recent]
+  if(!indices.every(i=>within(i,0,pool.length-1) && quote(pool[i])))return
+  const chosen=[]
+  for(const index of [...indices].sort((a,b)=>a-b)) {
+    const {role,text}=pool[index]
+    if(!chosen.some(item=>item.role===role && item.text===text))chosen.push({role,text})
+  }
+  return chosen
+}
+export function amendment(material,edits) {
+  if(!validMaterial(material) || !Array.isArray(edits) || !within(edits.length,1,8))return
+  const rows=material.rows.slice(),seen=new Set()
+  for(const edit of edits) {
+    if(!exact(edit,['index','was','label','detail','aside']))return
+    const {index,was,label,detail,aside}=edit
+    if(!within(index,0,rows.length-1) || seen.has(index) || rows[index].label!==was)return
+    seen.add(index)
+    rows[index]={...rows[index],label,detail,aside}
+  }
+  const result={...material,rows}
+  if(validMaterial(result))return result
+}
 const canvasSchema=object({
   drawing:object({height:integer(260,1100),paper:text,
     paths:{type:'array',minItems:1,maxItems:56,items:object({d:text,fill:text,stroke:text,width:integer(0,32),target:integer(0,maxRows)})}}),
@@ -73,13 +127,15 @@ export function checkedDesk(value) {
   const {material,point,opportunity}=value
   if (material!==null && !validMaterial(material)) return
   if (point!==null && !(material && Number.isInteger(point) && point>=0 && point<material.rows.length)) return
-  return {material,point,opportunity}
+  return {material,point,opportunity,...validQuotes(value.quotes) && {quotes:value.quotes},
+    ...within(value.edition,1,1e9) && {edition:value.edition}}
 }
 // Live context events have a separate small token budget. Keep each event bounded,
 // and refer to selections by their exact visible label even after a replacement.
-export function facts({material:m,point,opportunity},limit=4600) {
+export function facts({material:m,point,opportunity,quotes,edition},limit=4600) {
   const selected=point===null?null:m?.rows[point]
-  const data={visible:m?.title||null,pointed:selected?.label??null,opportunity}
+  const data={visible:m?.title||null,pointed:selected?.label??null,opportunity,...validQuotes(quotes) && {quotes}}
+  if(edition)data.edition=edition
   if(!m)return data
   if(selected)data.item=selected
   if(m.drawing)data.map={size:[800,m.drawing.height],positions:m.rows.map(r=>[r.x,r.y])}

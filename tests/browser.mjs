@@ -1,4 +1,5 @@
 import {keepVisual,emptyPreparation} from './visual-fixture.mjs'
+import {independentConversation} from './a35-browser.mjs'
 import {asLearner,profiles} from './profiles.mjs'
 import {offlineSamples} from './samples.mjs'
 import {recordingClass} from './a31-recording.mjs'
@@ -46,7 +47,8 @@ const marginOnly=process.argv.includes('--margin-only')
 const turnOnly=process.argv.includes('--turn-only')
 const mobileOnly=process.argv.includes('--mobile-only')
 const studioOnly=mobileOnly || process.argv.includes('--studio-only')
-const arrivalOnly=studioOnly || turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly || process.argv.includes('--arrival-only')
+const guestOnly=process.argv.includes('--partner-only')
+const arrivalOnly=guestOnly || studioOnly || turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly || process.argv.includes('--arrival-only')
 const data = {root,tool:'Playwright Chromium '+platform,purpose:'Classroom arrival, continuity, consent, correction and WebRTC',
   reproduce:'node tests/browser.mjs '+process.argv.slice(2).join(' '),created:new Date().toISOString(),status:'running',
   retain:'manifest only; release screenshots in docs',artifacts:'ephemeral Chromium profile, synthetic teacher-fixture.sqlite removed after server close'}
@@ -264,6 +266,8 @@ try {
     const act = (a,scope='')=>page.locator(scope+' [data-act="'+a+'"]:visible').first().click()
     const close = ()=>page.keyboard.press('Escape')
     async function meet() {
+      if(guestOnly || !arrivalOnly) data.partner=await independentConversation({page,peer,provider,requests})
+      if(guestOnly) return
       if(studioOnly || !(turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly))
         data.studio=await studioClass({page,peer,provider,mobile:mobileOnly && {dir,lock,shots:process.argv.includes('--mobile-preview') && path.join(root,'docs')},preview:process.argv.includes('--a25-preview') && path.join(root,'docs','a25-table.jpg')})
       if(studioOnly || !(turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly))

@@ -96,8 +96,11 @@ export function createChecks() {
       if (pending.get(challenge)!==item || item.shownHint!==shownHint) stale()
       const {status,help}=observe(result,shownHint,support)
       const {partner,place,skill}=task
+      const {medium,exchange}=result
+      if(medium!==undefined && (!['text','voice','mixed'].includes(medium) ||
+        !['unclear','direct','missed','repaired'].includes(exchange)))invalid()
       const check={id:randomUUID(),sourceId,partner,place,skill,elapsedMs,at:new Date().toISOString(),
-        status,help,openingKey:item.openingKey}
+        status,help,openingKey:item.openingKey,...medium && {medium,exchange}}
       forget(pending,challenge)
       const receipt=keep(pending,randomUUID(),{...owner,check})
       return {receipt,status,feedback:result.feedback,usage:result.usage}

@@ -1,3 +1,5 @@
+import {createPartner} from './partner.js'
+import {liveVoices} from './live-voices.js'
 const $ = id => document.getElementById(id)
 const findings = {
   independent:'本次独立完成', prompted:'有提示后完成', imitated:'跟读或复述',
@@ -8,13 +10,50 @@ const supports = {
   noOpportunity:'没有合适的表达机会', transcript:'转写有误', interrupted:'被打断了，没说完'
 }
 
-export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,saveStudy}) {
+export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,saveStudy,caption}) {
   const {sheet,button,esc,close,notice} = ui
   const panel = $('sheet')
   const open = () => panel.open && panel.dataset.panel === 'transfer'
   const skip = () => button('skipTransfer','跳过，回到课堂','transfer-skip')
   const show = (title,html) => sheet(title,html,'transfer')
   let trial = null
+  const partner=createPartner({api,ui,receipt,caption})
+  function meet(task,options={}) {
+    if(busy() || !ready())return
+    const {language,memoryRevision,intent,messages}=context()
+    const same=()=>{
+      const now=context()
+      return now.language===language && now.memoryRevision===memoryRevision && now.intent===intent && !busy()
+    }
+    const voices=liveVoices.filter(v=>v.group===language)
+    const voice=task.voice || voices[Math.floor(Math.random()*voices.length)]?.id || 'marin'
+    const {support='none',shownHint=false,answer}=options
+    const study=options.study===true
+    partner.open({task:{...task,voice},language,answer,study,
+      release(){if(study && trial===options && trial.stage==='answer')trial=null},
+      async review(turns,signal,privateSession,elapsed) {
+        if(!same())throw new Error()
+        if(study) {
+          if(privateSession || trial!==options || !current())throw new Error()
+          const {version,studyId,sourceId}=options.lesson
+          const result=await api('transfer',{language,version,studyId,sourceId,challenge:options.challenge,
+            memoryRevision,intent:'learn',comparison:true,phase:'assess',support,turns,elapsedMs:options.elapsedMs+elapsed},signal)
+          if(signal.aborted || trial!==options)return
+          if(!same() || !current())return invalidate()
+          if(result.usage)receipt({title:'交流回顾',usage:result.usage})
+          options.answer=''
+          options.result=result
+          options.stage='result'
+          partner.stop()
+          return studyOutcome()
+        }
+        const result=await api('transfer',{phase:'assess',language,task,turns,support,shownHint,
+          elapsedMs:0,intent,memoryRevision:privateSession?null:memoryRevision,messages:privateSession?[]:messages},signal)
+        if(!same())throw new Error()
+        return result
+      },
+      save:memoryRevision==null || intent==='free' ? null : item=>same() && save(item,memoryRevision)})
+  }
 
   // 只累计题目在前台可见的作答用时，排除生成、评估和离开页面的时间。
   function pause() {
@@ -36,6 +75,8 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
   })
 
   function invalidate() {
+    partner.stop()
+    if(panel.open && ['partner','guestReview'].includes(panel.dataset.panel)) close()
     trial?.controller?.abort()
     trial = null
     if (open()) close()
@@ -83,7 +124,8 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
       '<label class="sub" for="transferSupport">用了什么帮助？</label>'+
       '<select id="transferSupport">'+options+'</select>'+
       '<p id="trialAlert" class="alert" role="alert"></p>'+
-      button('assessTransfer','看反馈','primary','send')+skip())
+      button('assessTransfer','看反馈','primary','send')+
+      button('talkTransfer','和对方聊聊','transfer-skip','lines')+skip())
     resume()
   }
 
@@ -174,6 +216,14 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
   }
 
   const actions = {
+    ...partner.actions,
+    talkTransfer() {
+      if(!current() || trial?.stage!=='answer' || trial.controller || !ready())return
+      pause()
+      const target=trial
+      if(!target.study)trial=null
+      meet(target.task,target)
+    },
     tryStudy(sourceId) {
       const record=progress()
       const lesson=context()
@@ -278,7 +328,7 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
   }
 
   return {
-    actions,invalidate,
+    actions,invalidate,meet,
     link(compact=false) { return button('transfer',compact?'换一幕':'换一幕，试一句',compact?'':'outline','frame') }
   }
 }

@@ -85,6 +85,46 @@ test('T8 只收回日语的参考权限，其他语言的依据和本人更正�
   assert(!classroom(t).inputs(english).length)
 })
 
+test('T8/T10 本人选择的时间安排只进获准语言的备课、文字和 Live，不进入能力证据或同机其他人',async t=>{
+  const {db,write}=classroom(t)
+  const englishPlan=write(english,[fact('2026-01-06')])
+  write(japanese)
+  const text='每天只有十五分钟，最近想多学日语，英语想保持能聊几句。'
+  const choose=(languages,note=text,revision=db.snapshot().revision)=>db.commit({revision,
+    changes:[{op:'prioritize',languages,text:note}]})
+  const read=language=>lessonRecord(db,language,settings(language))
+  assert.throws(()=>choose([]))
+  assert.throws(()=>choose([english,english]))
+  assert.throws(()=>choose([japanese],''))
+  const first=choose([english,japanese])
+  assert.deepEqual(first.priority.languages,[english,japanese])
+  assert(!first.items.length)
+  assert(!classroom(t).db.snapshot().priority)
+  assert(!lessonRecord(db,english,{intent:'free'}).timePreference)
+  const check=async (language,expected)=>{
+    const prior=read(language)
+    const {payload}=request('scenario','fixture','',{...settings(language),goal:'',scene:'free',memories:[]},prior)
+    const opening=JSON.parse(payload.input[0].content)
+    for(const data of [opening,...await calls(language,[],prior)]) {
+      assert.equal(data.timePreference?.text,expected)
+      assert(!data.timePreference?.languages)
+      if(language!==english)assert(!JSON.stringify(data).includes(words))
+    }
+  }
+  await check(english,text)
+  await check(japanese,text)
+  await check(french,undefined)
+  const newText='旅行结束了，想多和同事用英语聊天。'
+  choose([english],newText)
+  assert.throws(()=>choose([japanese],text,first.revision),{status:409})
+  await check(japanese,undefined)
+  await check(english,newText)
+  choose([],'')
+  assert(!db.snapshot().priority)
+  assert.deepEqual(db.plan(english),englishPlan)
+  await check(english,undefined)
+})
+
 test('T10 回到旧语言时带上本语言的使用条件，不能拿新的计划日期、另一门课或更正替代',async t=>{
   const {db,scope,write,inputs}=classroom(t)
   const first=fact('2026-01-05'),later=fact('2026-01-19','independent')

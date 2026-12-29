@@ -251,6 +251,27 @@ test('T7/T8 同一学习目标，分别重开两个档案再备课，更正与�
     await assert.rejects(prepare('A',removed.version),{status:409})
     assert.equal(sent.length,4)
     assert(!JSON.stringify(open('A',db=>lessonRecord(db,language,opts))).includes(correction))
+    // Different names and channels. A more recent, same-named memory is unrelated.
+    const newer={basis:'observed',skill:'追问安排',support:'independent',
+      finding:'问对方坐几点的车',evidence:'And what time is your train?',
+      provenance:{id:'train',at:'2026-01-04',source:'voice'}}
+    const other={...newer,finding:'问了开会的时间',evidence:'When is the meeting?',
+      provenance:{id:'meeting',at:'2026-01-02',source:'text'}}
+    open('B',db=>db.writePlan({language,revision:0,version:1,brief:goal,automatic:true,plan:{profile:[other]}}))
+    open('B',db=>db.writePlan({language,revision:0,version:2,brief:goal,automatic:true,plan:{profile:[newer]},
+      connections:[{beforeId:'reply',afterId:'train',material:'changed',outcome:'unclear'}]}))
+    await prepare('B',3)
+    const {recentUse}=sent.at(-1)
+    assert.equal(recentUse.previous.at,'2026-01-01')
+    assert.equal(recentUse.previous.skill,'接话')
+    assert.equal(recentUse.previous.source,'text')
+    assert.equal(recentUse.latest.source,'voice')
+    assert.equal(recentUse.comparison,'linked')
+    assert.equal(recentUse.latest.outcome,'unclear')
+    open('B',db=>db.reviseEvidence({language,id:'reply',revision:0,version:3}))
+    await prepare('B',4)
+    assert.equal(sent.at(-1).recentUse.comparison,'nameOnly')
+    assert(!JSON.stringify(sent.at(-1)).includes('How did you get back'))
     ws.report.status='passed'
   } finally {
     if(ws.report.status==='running')ws.report.status='failed'

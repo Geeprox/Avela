@@ -1,3 +1,42 @@
+body:has(#sheet[open]:is([data-panel=partner],[data-panel=guestReview])) #studio > :not(#stage,header),
+body:has(#sheet[open]:is([data-panel=partner],[data-panel=guestReview])) #studio header > :not(.brand) {
+  visibility:hidden;
+}
+#sheet[data-panel=partner] {
+  width:min(540px,calc(100% - 24px));
+  max-height:calc(100dvh - 28px);
+  background:linear-gradient(148deg,#263833ed,#0d1818fa 75%);
+  border:1px solid #ead2a536;
+}
+#sheet[data-panel=partner]::backdrop { background:#0716175c; backdrop-filter:blur(3px) }
+@media(min-width:940px) {
+  #sheet[data-panel=partner] { margin:auto auto auto clamp(32px,7vw,136px) }
+}
+#sheet[data-panel=partner] .sheetHeader { margin-bottom:4px }
+.partner-context { color:#e4c69a; line-height:1.6; font-size:14px; overflow-wrap:anywhere }
+#visitorTurns {
+  max-height:42dvh; min-height:min(23dvh,215px); padding-block:16px 4px; margin-top:16px;
+  border-top:1px solid #dec6a42b; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+}
+#visitorTurns p { font:clamp(19px,4.8vw,24px)/1.48 var(--serif); margin:0 0 16px;
+  color:var(--ivory); white-space:pre-line; overflow-wrap:anywhere; max-width:90% }
+#visitorTurns p.user { text-align:right; margin-inline-start:auto; color:var(--gold) }
+#visitorTurns p:last-child { margin-bottom:0 }
+#visitorTurns span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+#visitorState { color:#c4cec7; font:13px/1.4 system-ui; min-height:28px; padding-block:5px }
+.partner-compose,.partner-controls { display:flex; align-items:center; gap:8px }
+.partner-compose[hidden] { display:none }
+.partner-compose { padding:5px; border:1px solid #e6d3b444; border-radius:26px; background:#0a111347 }
+#sheet #visitorText { margin:0; min-height:0; padding:7px 10px; resize:none; background:none;
+  color:var(--ivory); font:16px/1.5 system-ui; border:none; flex:1; min-width:0 }
+#sheet #visitorText:focus { outline:none }
+.partner-compose:focus-within { border-color:#f5d49a }
+.partner-compose button { border-radius:50%; background:var(--ivory); color:#1a2b26; padding:0; width:42px; min-height:42px }
+.partner-controls { margin-top:10px }
+.partner-controls button { min-height:44px; min-width:44px; padding-inline:8px; font-size:14px }
+.partner-controls .guest-review,.partner-controls .guest-end { color:var(--gold); margin-left:auto }
+#sheet .partner-feedback { font:20px/1.65 var(--serif); color:var(--ivory) }
+#sheet[data-panel=guestReview] blockquote { margin:20px 0; color:var(--gold); overflow-wrap:anywhere }
 #sheet[data-panel=transfer] {
   width:min(488px,calc(100% - 24px));
   margin:auto;

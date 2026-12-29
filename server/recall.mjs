@@ -28,6 +28,7 @@ export function library(file) {
   }
   return {
     read, current,
+    timePreference:language=>open(false)?.timePreference(language),
     lesson(language,input) {return lessonRecord(this,language,input)},
     commit:body => open(true).commit(body),
     plan:language => open(false)?.plan(language) ?? emptyPlan(language),
@@ -86,7 +87,11 @@ export function lessonRecord(memories,language,{messages,goal,query,intent}) {
   const suggested=selection.related || selection.candidate
   const current=new Set(record.plan?.profile?.map(item=>item.provenance?.id))
   const result={...record,history:selection.items.filter(item=>!current.has(item.provenance.id))}
-  if (suggested) {
+  const preference=intent==='learn' && memories.timePreference?.(record.language)
+  if(preference)result.timePreference=preference
+  const alreadyLinked=suggested?.candidate && record.connections?.some(x=>
+    x.after.provenance.id===suggested.after.provenance.id && !x.candidate)
+  if (suggested && !alreadyLinked) {
     const rest=(record.connections||[]).filter(x=>x.after.provenance.id!==suggested.after.provenance.id)
     result.connections=[suggested,...rest.slice(0,3)]
   }

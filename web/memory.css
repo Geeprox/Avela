@@ -17,7 +17,8 @@
   background:linear-gradient(90deg,#101f1efa 4%,#13201de0 45%,#10201d42), url(scenes/train.webp) 47% 54% / cover;
   border-block:1px solid #eacfa529;
 }
-#sheet .journal-lead p { color:var(--paper); font:22px/1.35 var(--serif); margin:0 0 9px }
+#sheet #timeBudget { min-height: 7.5em; margin:10px 0 18px; }
+#sheet #priorityLanguages { width:100%; margin:10px 0 22px; }
 #sheet .journal-lead small { display:block; color:#f1eadcd9; line-height:1.6; max-width:230px; font-size:13px }
 #sheet .private-option { display:flex; align-items:center; flex-direction:row-reverse; justify-content:space-between; font-size:15px; cursor:pointer; gap:12px; padding:16px 0 8px }
 #sheet .private-option small { display:block; font-size:12px; color:#c5d1c9; margin-top:4px; line-height:1.55 }
@@ -28,8 +29,8 @@
 #sheet .private-option input::before { display:block; content:""; width:18px; height:18px; border-radius:100%; background:var(--ivory); transition:transform .24s ease }
 #sheet .private-option input:checked { background:var(--gold) }
 #sheet .private-option input:checked::before { transform:translateX(17px); background:#24312e }
-#sheet .journal-actions { display:flex; gap:10px; align-items:center }
-#sheet .journal-actions button { min-height:44px; font-size:14px; padding:10px 16px; width:auto; flex:1 }
+#sheet .journal-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:8px 0 14px }
+#sheet .journal-actions button { min-height:44px; font-size:14px; padding:10px 12px; width:auto; flex:1 0 112px }
 #sheet .journal-actions .primary:only-child { flex:1 }
 #sheet .memory-filter { display:flex; gap:22px; margin-top:18px; border-bottom:1px solid var(--edge) }
 #sheet .memory-filter button { color:#a6b6b0; min-height:46px; max-width:65%; overflow-wrap:anywhere; border-radius:0; font-size:14px }

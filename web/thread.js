@@ -173,6 +173,7 @@ export class Thread {
   spokenLanguage = ''
   #offer
   #working
+  #unconfirmed = new WeakSet()
   #spokenHint
   #space=false
   #leftSpace=new WeakSet()
@@ -211,6 +212,14 @@ export class Thread {
     this.spokenLanguage = language
     this.fragments = []
     this.boundary = this.entries.length
+  }
+
+  finishAudio(confirmed) {
+    if(!this.fragments)return
+    if(!confirmed)for(const entry of this.entries.slice(this.boundary)) {
+      if(entry.voice)this.#unconfirmed.add(entry)
+    }
+    this.fragments=null
   }
 
   spokenReply() {
@@ -544,14 +553,18 @@ export class Thread {
     }
     const messages=[]
     const anchor=this.#working?.entry || this.#owners.get(this.#working?.piece)
+    let gap=false
     for (const [index,{role,voice,allowed,possibleRepeat,afterHint,shownHint}] of marked.entries()) {
       const entry=eligible[index]
+      // Derive vetoes and exposure first, then omit the incomplete call.
+      if(reflection && this.#unconfirmed.has(entry)) {gap=true;continue}
       const text=shownHint ? entry.text+'\n已展开的提示「'+shownHint+'」' : entry.text
       const contextOnly=allowed?.length===0 || text.length>12000 || this.#turns.get(entry)===null
       for (let i=0;i<text.length;) {
         let end=Math.min(i+12000,text.length)
         if (/[\uD800-\uDBFF]/.test(text[end-1]) && end<text.length) end--
         const message={role,text:text.slice(i,end)}
+        if(gap && message.text.trim()) {message.gapBefore=true;gap=false}
         if (reflection || intent || voice) message.voice=!!voice
         if (entry.rolePlay) message.rolePlay=entry.rolePlay
         if (reflection) {

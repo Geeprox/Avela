@@ -1,4 +1,5 @@
 import {exampleUtterances,utterances} from '../web/evidence.js'
+import {reviewPartner} from './partner.mjs'
 
 const tasks = {place:80, partner:60, skill:100, opening:400, hint:160}
 const observations = {
@@ -96,6 +97,13 @@ export async function transfer(options) {
       ? '转写有误，跳过这次判断。' : '你没能说完，跳过这次判断。'}
   }
   const {place,partner,opening,skill,hint} = scene(body.task,400)
+  if(body.turns!==undefined) {
+    const report=await reviewPartner({...options,copied:(text,samples)=>
+      samples.some(sample=>repeated(text,sample)) || (shownHint && repeated(text,hint)) || heard(text,messages,true)})
+    if(body.sourceId===undefined)return report
+    const modes=new Set(body.turns.map(t=>t.voice===true?'voice':'text'))
+    return {...report,medium:modes.size>1?'mixed':modes.values().next().value,exchange:report.exchange||'unclear'}
+  }
   const answer = field(body.answer,240)
   const copied = support==='imitated' || repeated(answer,opening) ||
     (shownHint && repeated(answer,hint)) ||

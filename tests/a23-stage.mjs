@@ -62,6 +62,10 @@ export async function studioClass({page,peer,provider,preview,mobile}) {
         return {change:'show',opportunity:'',material:board}
       }
       if(body.messages.some(m=>m.text.includes('wetland')))return {change:'show',material:wetland,opportunity:''}
+      const update=body.messages.findIndex(m=>m.role==='user' && m.text.includes('13:50'))
+      if(update>=0 && body.canRevise)return {change:'keep',brief:'',highlight:'',opportunity:'',
+        background:{change:'keep',view:''},remember:[(body.desk.quotes?.length||0)+update],
+        revise:[{index:0,was:'North port',label:'North port',detail:'Dock 4',aside:'13:50'}]}
       if(body.messages.some(m=>m.text.includes('ferry')))return {change:'reveal',brief:'',highlight:'',
         background:{change:'reveal',view:''},opportunity:''}
       if(body.messages.some(m=>m.text.includes('Could we share')))return {change:'prepare',
@@ -220,10 +224,17 @@ export async function studioClass({page,peer,provider,preview,mobile}) {
     assert.equal(await page.locator('#paper').getAttribute('data-layout'),'board')
     await page.getByText('Which sailing would get us there in time?',{exact:true}).waitFor()
     if(preview)await page.screenshot({path:path.join(path.dirname(preview),'a25-board.jpg'),quality:92,animations:'disabled'})
+    await page.fill('#draft','North port now leaves at 13:50 from Dock 4.')
+    await page.click('#send')
+    await page.getByRole('button',{name:/North port.*Dock 4.*13:50/}).waitFor({timeout:9000})
+    assert(!await page.getByText('13:30').count())
+    assert(await page.getByText('14:05').isVisible())
     await page.fill('#draft','The wetland trail once we get there.')
     await page.click('#send')
     const pin=page.locator('#paper [data-pin="1"]')
     await pin.waitFor({timeout:9200})
+    assert.equal(chats.at(-1).desk.quotes[0].text,'North port now leaves at 13:50 from Dock 4.')
+    assert.equal(chats.at(-1).desk.material.rows[0].aside,'13:50')
     await page.locator('#paper [data-region="1"]').click()
     assert.equal(await pin.getAttribute('aria-pressed'),'true')
     assert.equal(await page.locator('#paper [data-index="1"]').getAttribute('aria-pressed'),'true')

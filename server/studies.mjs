@@ -56,6 +56,10 @@ function revise(study,id) {
 function review(study,input,reject) {
   const {id,sourceId,at,elapsedMs,place,partner,skill,help,note=''}=input??{}
   let {status,material,openingKey}=input??{}
+  const {medium,exchange}=input??{}
+  if((medium!==undefined || exchange!==undefined) && (!['text','voice','mixed'].includes(medium) ||
+    !['direct','repaired','missed','unclear'].includes(exchange)))reject(400,'请重新打开这次交流。')
+  if(status!=='invalid' && (exchange==='unclear' || exchange==='missed' && status!=='notYet'))status='unobserved'
   if (!uuid(id) || !uuid(sourceId) || !text(at,64) || !Number.isSafeInteger(elapsedMs) || elapsedMs<0 ||
       !text(place,80) || !text(partner,60) || !text(skill,100) || !text(note,200,true) ||
       !['independent','prompted','imitated','notYet','unobserved','invalid'].includes(status) ||
@@ -74,7 +78,7 @@ function review(study,input,reject) {
   else if (help==='imitated' && ['independent','prompted'].includes(status)) status='imitated'
   else if (help==='prompted' && status==='independent') status='prompted'
   return {id,sourceId,at:new Date(at).toISOString(),gapMs,elapsedMs,place:place.trim(),partner:partner.trim(),
-    skill:skill.trim(),status,help,material,openingKey,...note.trim() && {note:note.trim()}}
+    skill:skill.trim(),status,help,material,openingKey,...medium && {medium,exchange},...note.trim() && {note:note.trim()}}
 }
 
 export function createStudies(db,history,reject) {

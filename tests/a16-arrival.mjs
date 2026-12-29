@@ -201,7 +201,8 @@ export async function arrivalClassroom({page,provider}) {
       timing.pendingSceneMs=Math.round(performance.now()-start)
     })
     await finish()
-    await home()
+    // Reload from the recap. Returning home first starts a separate preparation
+    // for the outgoing document and races the one we are measuring here.
     warm=true
     const readyAt=performance.now()
     const preview=page.waitForResponse(r=>r.url().endsWith('/api/visual'),{timeout:8000})

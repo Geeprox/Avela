@@ -31,6 +31,17 @@ test('独立版实际 HTTP 把课堂尝试、换材料、盲评与停止连起�
   await exercise({post,invoke,who:await enter('Indigo')})
 })
 
+test('T8 搭档交流里拒绝比较或记录后，不把对话送给观察者',async()=>{
+  const {provider,calls}=simulation()
+  const task={place:'下课了',partner:'Jo',opening:'Hi!',skill:'闲聊',hint:'聊近况'}
+  for(const text of ['不要记住这次聊天','停止比较']) {
+    const turns=[{role:'user',text},{role:'assistant',text:'Sure.'}]
+    await assert.rejects(provider.transfer({sourceId:'t',phase:'assess',language:'英语',turns,task,
+      elapsedMs:3,support:'none',shownHint:false},'fixture'),{status:400})
+  }
+  assert(!calls.length)
+})
+
 test('独立版在日常教学中接续两次观察，只让本人确认的建议进入外语课',async t=>{
   const {post,enter,invoke}=await classroom(t)
   await continued({post,invoke,who:await enter('Leaf'),other:await enter('Oak')})

@@ -53,7 +53,7 @@ function planSchema(sources,mode,study,refs,adjustable) {
   })
 }
 
-const design = '为这次交流想一个具体场合。用中文给出简短的 title、地点 place 和对方身份 role。situation 是学习者会看到的开场，只写眼前刚发生的一件事。像当面说话，尽量一句讲完。留下回应空间。不要列出步骤、选项、备用句或练习要求。难度和帮助只影响你选什么事，不写进开场。尊重本人提出的事实和目的，不强求冲突。'
+const design = '为这次交流想一个具体场合。用中文给出简短的 title、地点 place 和对方身份 role。situation 是学习者会看到的开场，只写眼前刚发生的一件事。像当面说话，尽量一句讲完。留下回应空间。不要列出步骤、选项、备用句或练习要求。难度和帮助只影响你选什么事，不写进开场。以前听漏、答不出或需要提示，都不能预设这次仍然如此。给她亲耳听或亲自回应的机会，别替她作反应。recentUse.comparison 为 nameOnly 只表示同名，linked 表示老师曾关联过，仍要对照实际条件。尊重本人提出的事实和目的，不强求冲突。'
 const strategy = `你现在为同一个人考虑是否值得调整长期学习建议。现有记录受时效和条件限制。结合本人真实需要、曾经获得的帮助、新表现、反例和本人更正判断。允许先教，也可以只倾听。没有固定阶段、课时、课数或活动类型。
 decision 为 keep 时保留原状，不生成新结论。本人要求不评估、不记或没有值得保留的新内容时选 keep。revise 表示给出调整后的完整建议，保留仍有用的目标和可靠证据，撤回被推翻的判断。调整理由写在 adjustment。无需填满各维度。不适用的文字留空、列表留空，today 与 scene 都可为 null。不要为了显示进展而编造任务、冲突、测试或课表。
 用简短自然的中文写给本人，保留最少必要事实，不抄原句、隐私、编号或角色的虚构经历。仅 ref 填入给定引用。
@@ -249,6 +249,8 @@ export function request(kind,model,teacher,lesson,prior) {
     const {focus,destination,today}=prior?.plan||{}
     const warming=lesson.warmup===true
     const input={language:lesson.language,goal:lesson.goal,scene:lesson.scene,focus,destination,
+      ...lesson.intent==='learn' && !lesson.comparison && prior?.language===lesson.language &&
+        prior.timePreference && {timePreference:prior.timePreference},
       ...warming && {recentTitles:lesson.recentTitles,last:prior.plan.scene?.title,check:today?.check,
         next:prior.plan.next,...preparation(prior)},
       today:today?.activity,recent:lesson.messages.slice(-4).map(m=>({role:m.role,text:m.text.slice(-280)})),
@@ -567,7 +569,8 @@ function studySummary(study,budget) {
     const trial=bySource.get(row.sourceId)
     if (!trial) continue
     const {at,gapMs,elapsedMs,place,partner,skill,help,material,status,note}=row
-    trial.checks.push({at,gapMs,elapsedMs,place,partner,skill,help,material,status,note})
+    trial.checks.push({at,gapMs,elapsedMs,place,partner,skill,help,material,status,note,
+      ...row.medium && {medium:row.medium,exchange:row.exchange}})
   }
   const grouped=[...bySource.values()]
   // Count intervening practices only in the consented comparison. Unknown
@@ -612,8 +615,18 @@ function studySummary(study,budget) {
       view.omitted=true
     } else if (checks.length>1) extras.push({trial,checks})
   }
+  // Give a contrary observation for each practice the same chance to fit,
+  // before spending the remaining budget on more of the same result.
+  for(const {trial,checks} of extras) {
+    const outcome=checkOutcome(checks[0])
+    const other=checks.find(row=>checkOutcome(row) && checkOutcome(row)!==outcome)
+    if(!other)continue
+    trial.checks.push(other)
+    if(remaining()<0){trial.checks.pop();view.omitted=true}
+  }
   for (const {trial,checks} of extras) {
     for (const row of checks.slice(1)) {
+      if(row===trial.checks[1])continue
       trial.checks.push(row)
       if (remaining()<0) {
         trial.checks.pop()
@@ -638,15 +651,20 @@ function recentUse(prior,links) {
     .sort((a,b)=>Date.parse(b.provenance.at)-Date.parse(a.provenance.at))
   const latest=items[0]
   if (!latest) return
-  const previous=items.find(item=>item.skill.normalize()===latest.skill.normalize() &&
-    item.provenance.id!==latest.provenance.id && Date.parse(item.provenance.at)<Date.parse(latest.provenance.at))
+  const earlier=item=>item.provenance.id!==latest.provenance.id &&
+    Date.parse(item.provenance.at)<Date.parse(latest.provenance.at)
+  const linked=links.find(p=>!p.candidate && !p.sameLesson && p.after.provenance.id===latest.provenance.id &&
+    observedFact(p.before,false) && earlier(p.before))
+  const previous=linked?.before ?? items.find(item=>item.skill.normalize()===latest.skill.normalize() && earlier(item))
   function snapshot(item) {
     const {at,source,afterHint,hintAvailable,possibleRepeat,gapBefore}=publicSource(item)
-    const pair=links.find(p=>!p.candidate && p.after.provenance.id===item.provenance.id)
+    const pair=links.find(p=>!p.candidate && p.after.provenance.id===item.provenance.id &&
+      Date.parse(p.before.provenance.at)<=Date.parse(at))
     return {at,source,support:item.support,afterHint,hintAvailable,possibleRepeat,gapBefore,
       ...pair && {material:pair.material,outcome:pair.outcome}}
   }
-  return {skill:latest.skill,latest:snapshot(latest),...previous && {previous:snapshot(previous)}}
+  return {skill:latest.skill,latest:snapshot(latest),...previous && {
+    comparison:linked?'linked':'nameOnly',previous:{skill:previous.skill,...snapshot(previous)}}}
 }
 
 function advice(prior,{comparison,budget=12*1024,cite}) {

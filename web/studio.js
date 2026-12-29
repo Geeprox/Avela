@@ -1,4 +1,4 @@
-import {facts,validForecast,validVisual} from './desk.js'
+import {facts,validForecast,validVisual,observedSpeech,teachingIdeas,amendment,carryQuotes} from './desk.js'
 
 const $=name=>document.getElementById(name)
 const element=(tag,words)=>{
@@ -50,14 +50,58 @@ function illustration({drawing,rows,title},select) {
 
 // A disposable, single-lesson work surface. Never write a pointer or an AI
 // suggestion into the learner transcript, assessment or long-term memory.
-export function createDesk({api,current,allowed,receipt,update,art,focus,listening,now=()=>performance.now()}) {
+// Browser-local engineering signals. Never include content, identity or speech.
+export function paceMark(name,start) {
+  const key='avela.'+name
+  if(start===undefined) {
+    performance.clearMarks?.(key)
+    performance.mark?.(key)
+  } else {
+    performance.clearMeasures?.(key)
+    performance.measure?.(key,{start})
+  }
+}
+
+export function createDesk({api,current,recentSpeakers,allowed,receipt,update,art,focus,listening,now=()=>performance.now()}) {
   const holder=$('material'),paper=$('paper'),open=$('showPaper')
   let material=null,point=null,opportunity='',folded=false
+  let suggestions,quotes=[]
+  let optional
+  function suggest(scene) {
+    if(!allowed() || folded || recentSpeakers().length || current().rolePlay)return
+    const idea='可放弃的备课想法，尚未发生。'+scene.title+' · '+scene.situation
+    if(teachingIdeas([idea])) {
+      optional=[idea]
+      update({ideas:optional})
+      paceMark('lateIdea')
+    }
+  }
+  let utterance,serial=0,edition=0
+  function ideas() {
+    if(!allowed() || folded)return
+    const {rolePlay,language,messages}=current()
+    if(!suggestions) {
+      if(optional && !rolePlay && (!recentSpeakers().length ||
+        recentSpeakers().length===1 && messages.at(-1)?.role==='user'))return optional
+      optional=undefined
+      return
+    }
+    // Object identity stays local. A later "Nice" cannot revive an old idea.
+    const {last,options,source}=suggestions
+    const speakers=recentSpeakers()
+    const offset=speakers.indexOf(source)-speakers.length
+    if(offset!==-1 && !(offset===-2 && messages.at(-1)?.role==='user')) return
+    const origin=messages.filter(m=>m.role==='user').at(offset)
+    if(rolePlay!==suggestions.rolePlay || language!==suggestions.language || !origin || origin.gapBefore ||
+      JSON.stringify(observedSpeech(origin))!==last)return
+    return options
+  }
   let pointedAt,standby,highlight,scroll=0
   let timer,job,epoch=0,budget=0,queued=false,earliest=0,last='',started
   function elapsed() {return started===undefined ? 0 : Math.floor((now()-started)/1000)}
   function begin() {started??=now()}
-  function value() {return {material:folded?null:material,point:folded?null:point,opportunity}}
+  function value() {return {material:folded?null:material,point:folded?null:point,opportunity,...quotes.length && {quotes},
+    ...material && !folded && {edition}}}
   function notify(pointer=false) {
     const data=facts(value())
     const selection={pointed:data.pointed,visible:data.visible,item:material?.rows[point]}
@@ -96,7 +140,7 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
       }
     }
   }
-  function draw() {
+  function draw(edited) {
     holder.hidden=!material || folded
     open.hidden=!material || !folded
     $('studio').classList.toggle('with-paper',!holder.hidden)
@@ -109,6 +153,7 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
     content.className='entries'
     const select=index=>{
       point=point===index?null:index
+      suggestions=undefined
       listening?.repoint()
       pointedAt=learner()
       mark()
@@ -150,11 +195,14 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
     }
     paper.replaceChildren(...surface,content)
     mark()
+    paper.scrollTop=scroll
     if(focused!==undefined) (content.querySelector('[data-index="'+Number(focused)+'"]') || $('foldPaper')).focus({preventScroll:true})
-    else paper.scrollTop=scroll
     edges()
-    if(!$('studio').classList.contains('quiet') && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-      paper.animate([{opacity:.3,transform:'translateY(7px)'},{}],{duration:300,easing:'ease-out'})
+    if(!$('studio').classList.contains('quiet') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if(edited)for(const {index} of edited)
+        content.querySelector('[data-index="'+index+'"]').animate([{backgroundColor:'#c38e433b'},{}],{duration:720,easing:'ease-out'})
+      else paper.animate([{opacity:.3,transform:'translateY(7px)'},{}],{duration:300,easing:'ease-out'})
+    }
   }
   $('foldPaper').onclick=()=>{scroll=paper.scrollTop;folded=true;stop();draw();notify();open.focus({preventScroll:true})}
   open.onclick=()=>{folded=false;draw();notify();$('foldPaper').focus({preventScroll:true});consider()}
@@ -166,10 +214,15 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
     queued=false
   }
   function forget() {
+    if(standby)paceMark(standby.requested?'missed':'unused')
     standby?.job?.abort()
     standby=null
   }
   function stop() {
+    suggestions=undefined
+    optional=undefined
+    quotes=[]
+    utterance=undefined
     listening?.clear()
     pause()
     forget()
@@ -191,11 +244,13 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
     const {goal,language,situation,scene,rolePlay,messages}=current()
     // Only the authorized focus and the present encounter, never the entire plan.
     return {goal,language,situation,scene,focus:focus(),intent:'learn',memoryRevision:null,
-      messages:messages.filter(m=>m.rolePlay===rolePlay).slice(-12).map(({role,text,afterHint})=>({role,text:text.slice(-360),...afterHint&&{afterHint:true}}))}
+      messages:messages.filter(m=>m.rolePlay===rolePlay).slice(-12).map(observedSpeech)}
   }
   function learner() {
+    const last=recentSpeakers().at(-1)
+    if(last!==utterance) {utterance=last;serial++}
     const rows=current().messages.filter(m=>m.role==='user')
-    return JSON.stringify([rows.length,rows.at(-1)?.text])
+    return JSON.stringify([serial,rows.length,rows.at(-1)?.text])
   }
   function consider(immediate=false) {
     if(!allowed() || folded || budget>=36) return
@@ -206,6 +261,7 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
   const fresh=at=>allowed() && !folded && at===learner() && (point===null || pointedAt!==at)
   function show(next) {
     if(JSON.stringify(material)===JSON.stringify(next))return
+    edition++
     const prior=point!==null && material?.rows[point]
     material=next
     const match=prior ? material?.rows.findIndex(r=>r.label===prior.label && r.aside===prior.aside) : -1
@@ -214,11 +270,27 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
     highlight=null
     draw()
   }
+  function reviseSheet(change,sent) {
+    if(!allowed() || folded || !material || change?.edition!==edition || change.title!==material.title)return
+    const next=amendment(material,change.revise)
+    if(!next || JSON.stringify(next)===JSON.stringify(material))return
+    forget()
+    scroll=paper.scrollTop
+    if(point!==null && next.rows[point].label!==material.rows[point].label)point=null
+    material=next
+    edition++
+    draw(change.revise)
+    paceMark('revisionToDisplay',sent)
+    if(!sent)notify()
+    return {displayed:true,edition}
+  }
   function reveal(at) {
-    if(!standby)return
+    if(!standby){paceMark('missed');return}
+    standby.requestAt??=performance.now()
     standby.requested=at
     if(standby.material && fresh(at)) {
       show(standby.material)
+      paceMark('requestedToDisplay',standby.requestAt)
       standby=null
     }
   }
@@ -230,12 +302,12 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
   // while it is being typeset. Only its latest owner can put it on the desk.
   async function build(input,brief,requested) {
     if(!brief || budget>=36)return
-    if(standby?.brief===brief) {
+    if(standby?.brief===brief && standby.source===learner()) {
       if(requested)reveal(requested)
       return
     }
     forget()
-    const slot=standby={brief,requested,job:new AbortController()}
+    const slot=standby={brief,source:learner(),requested,requestAt:requested?performance.now():undefined,job:new AbortController()}
     budget++
     try {
       const result=await api('visual',{...input,brief,desk:value(),elapsedSeconds:elapsed()},slot.job.signal)
@@ -244,6 +316,7 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
       if(usage)receipt({title:'随堂材料',usage})
       if(!validVisual(reply) || !reply.material) {forget();return}
       slot.material=reply.material
+      paceMark('materialReady')
       slot.job=null
       if(slot.requested && fresh(slot.requested)) {
         reveal(slot.requested)
@@ -261,6 +334,9 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
     if(last===key || (!input.messages.length && !input.situation && !input.goal && !input.focus))return
     const version=epoch
     const at=learner()
+    const source=recentSpeakers().at(-1)
+    const original=material
+    const sent=performance.now()
     last=key
     budget++
     earliest=now()+4200
@@ -272,20 +348,31 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
     const reserve=standby && {brief:standby.brief,title:standby.material?.title,building:!!standby.job}
     try {
       const result=await api('visual',{...input,desk:value(),elapsedSeconds:elapsed(),
-        ...forecast && {forecast,reserve,background:art().background(),
+        ...forecast && {forecast,reserve,canPrepareIdeas:true,canRevise:true,background:art().background(),
           ...listening && {canPrepareClip:true,...listening.facts()}}},job.signal)
       if(epoch!==version || !allowed() || folded)return
-      const {usage,sound,...reply}=result
+      const {usage,sound,ideas:options,remember,revise,...reply}=result
       if(usage)receipt({title:'随堂材料',usage})
       const ahead=validForecast(reply)
       if(!ahead && !validVisual(reply))return
-      if(at!==learner()) {
-        // An early draft can be offered for re-evaluation, never shown on stale authority.
-        if(!ahead && reply.material && !standby)standby={material:reply.material,brief:''}
+      if(at!==learner() || source!==recentSpeakers().at(-1) || original!==material) {
+        paceMark('superseded')
+        last=''
         queued=true
         return
       }
       const previous=JSON.stringify(value())
+      if(ahead) {
+        const next=carryQuotes(remember,quotes,input.messages)
+        if(next)quotes=next
+        if(reply.change==='keep' && revise && fresh(at))reviseSheet({edition,title:original?.title,revise},sent)
+      }
+      if(ahead && teachingIdeas(options)) {
+        const last=input.messages.findLast(m=>m.role==='user')
+        const wasPresent=!!suggestions
+        suggestions=source && last && options.length ? {source,last:JSON.stringify(last),options,rolePlay:current().rolePlay,language:input.language} : null
+        if(suggestions || wasPresent)update({ideas:ideas()||[]})
+      }
       opportunity=reply.opportunity
       if(ahead) {
         if(forecast)listening?.direct(sound,soundVersion)
@@ -325,6 +412,7 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
       if(!validVisual(reply) || !reply.material || !fresh(at))return
       if(reply.change==='prepare')standby={material:reply.material,brief:''}
       else {
+        paceMark('preparedOnArrival')
         opportunity=reply.opportunity
         show(reply.material)
         notify()
@@ -343,5 +431,5 @@ export function createDesk({api,current,allowed,receipt,update,art,focus,listeni
     }
     return true
   }
-  return {begin,elapsed,consider,notify,stop,reset,value,prime}
+  return {begin,elapsed,consider,notify,stop,reset,value,prime,ideas,reviseSheet,suggest}
 }

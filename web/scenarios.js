@@ -208,6 +208,11 @@ export function createPreparation({api,scope,refresh,storage}) {
     } catch {}
     try {
       const result=await api('scenario',{language,intent:'learn',memoryRevision,version,warmup:true,recentTitles,messages:[]},signal)
+      if(entry.suggest && !signal.aborted) {
+        const scene=result.scenario
+        if(scene && !recentTitles.includes(scene.title))entry.suggest(scene,result.usage)
+        return
+      }
       if(!current())return
       const scene=result.scenario
       entry.usage=result.usage
@@ -224,11 +229,14 @@ export function createPreparation({api,scope,refresh,storage}) {
       // Classroom start and manual changes never wait on a preview.
     }
   }
-  function take(use) {
+  function take(use,suggest) {
     if(!use || !valid()) {cancel();return}
     const entry=draft,state=scope()
     draft=undefined
-    if(!entry.resolved)entry.controller.abort()
+    if(!entry.resolved) {
+      if(suggest)entry.suggest=suggest
+      else entry.controller.abort()
+    }
     if(entry.scene) {
       try {
         const id='avela.recent.'+state.owner

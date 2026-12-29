@@ -41,6 +41,7 @@ function record(item) {
 }
 
 const operations = {
+  prioritize:['op','text','languages'],
   adopt:['op','language','version','text'], localize:['op','id'],
   excludeLanguage:['op','id','language'], includeLanguage:['op','id','language'],
   add: ['op','item'], correct: ['op','id','text'],
@@ -51,6 +52,13 @@ function validate(change) {
   if (typeof change?.op !== 'string' || !Object.hasOwn(operations, change.op)) reject()
   checkFields(change, operations[change.op])
   const {op} = change
+  if(op==='prioritize') {
+    if(!Array.isArray(change.languages) || change.languages.length>50)reject()
+    const languages=change.languages.map(s=>field(s,100))
+    const text=field(change.text,300,false)
+    if(new Set(languages).size!==languages.length || !!languages.length!==!!text)reject()
+    return {op,id:'priority',languages,text}
+  }
   const id = op === 'add' || op==='adopt' ? randomUUID() : field(change.id,36)
   if (op==='adopt') {
     const {language,version,text}=change
@@ -112,6 +120,10 @@ export function createMemory(file) {
         revision INTEGER NOT NULL
       ) STRICT;
       INSERT OR IGNORE INTO state VALUES (1,0);
+      CREATE TABLE IF NOT EXISTS time_preference (
+        singleton INTEGER PRIMARY KEY CHECK (singleton=1), languages TEXT NOT NULL,
+        text TEXT NOT NULL, updatedAt TEXT NOT NULL
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS memory (
         position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
         language TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
@@ -176,6 +188,11 @@ export function createMemory(file) {
   }
 
   const memoryRevision = db.prepare('SELECT revision FROM state WHERE singleton=1')
+  const time=db.prepare('SELECT languages,text,updatedAt FROM time_preference')
+  function priority() {
+    const row=time.get()
+    if(row)return {...row,languages:JSON.parse(row.languages)}
+  }
   const advance = db.prepare('UPDATE state SET revision=revision+1 WHERE singleton=1 AND revision=?')
   const columns = ['id',...properties,'createdAt','updatedAt']
   const list = db.prepare('SELECT '+columns.join(',')+' FROM memory ORDER BY position DESC')
@@ -209,7 +226,8 @@ export function createMemory(file) {
       const blocked=row.scope==='all' && row.kind==='strategy' && exclusions.all(row.id).map(r=>r.language)
       return {...row,...blocked.length && {excludedLanguages:blocked}}
     })
-    return {revision:memoryRevision.get().revision,items}
+    const preference=priority()
+    return {revision:memoryRevision.get().revision,items,...preference && {priority:preference}}
   }
 
   function readPlan(language) {
@@ -383,6 +401,13 @@ export function createMemory(file) {
       if (!advance.run(revision).changes) reject(409,'教师记忆已更新，请核对最新内容。')
       const affected = new Set()
       for (const change of batch) {
+        if(change.op==='prioritize') {
+          if(batch.length!==1)reject()
+          db.prepare('DELETE FROM time_preference').run()
+          if(change.text)db.prepare('INSERT INTO time_preference VALUES (1,?,?,?)')
+            .run(JSON.stringify(change.languages),change.text,new Date().toISOString())
+          continue
+        }
         const old = apply(change)
         if (old) affected.add(old.scope==='all' && old.kind!=='strategy' ? null : old.language)
       }
@@ -401,6 +426,10 @@ export function createMemory(file) {
 
   return {
     snapshot:()=>transaction('BEGIN',read), commit,
+    timePreference(language) {
+      const rule=priority()
+      if(rule?.languages.includes(language))return {text:rule.text,updatedAt:rule.updatedAt}
+    },
     plan:language=>transaction('BEGIN',()=>readPlan(language)),
     history(language,options={}) {
       checkFields(options,['before','limit','query'])

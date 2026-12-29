@@ -14,6 +14,31 @@ function room() {
   return thread
 }
 
+test('未确认的语音只留在当堂，结束回顾可沿用原有的文字，不吞拒绝或拼接断句',()=>{
+  const thread=new Thread()
+  thread.write('user','Let’s meet at five.',lesson.language)
+  thread.write('assistant','Where?',lesson.language)
+  const first=thread.context(review)
+  thread.beginAudio(lesson.language)
+  ask(thread)
+  reply(thread)
+  thread.finishAudio(false)
+  reply(thread,2500,3100)
+  assert.equal(thread.context(lesson).length,4)
+  assert.deepEqual(thread.context(review),first)
+  thread.beginAudio(lesson.language)
+  ask(thread)
+  reply(thread)
+  thread.finishAudio(true)
+  assert.equal(thread.context(review).length,4)
+  assert.equal(thread.context(review)[2].gapBefore,true)
+  thread.beginAudio(lesson.language)
+  speak(thread,'user','不要记住这次聊天',10,900)
+  thread.finishAudio(false)
+  assert(thread.limits().privateSession)
+  assert(thread.context(review).every(m=>!m.turnId))
+})
+
 test('T6 前一句文字曾经可用，关掉字幕后作答也保留这一点。开口后再切换不能回填',()=>{
   const thread=room()
   ask(thread)

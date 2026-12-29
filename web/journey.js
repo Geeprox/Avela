@@ -223,8 +223,10 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
   function followUp(check) {
     const fresh=check.material==='new' && check.help==='none'
     const result=check.status==='independent' ? fresh ? '独立完成' : '无法确认独立表现' : results[check.status]
-    const conditions=[material[check.material],help[check.help],'用时 '+duration(check.elapsedMs)]
-    return '<li class="j-followup"><small>相隔 '+duration(check.gapMs)+' · 模拟对话 · 文字</small>'+
+    const method=({voice:'语音搭档',text:'文字搭档',mixed:'语音和文字'})[check.medium]||'文字'
+    const exchange=({direct:'对方听懂了',repaired:'澄清后听懂',missed:'对方有误解'})[check.exchange]
+    const conditions=[material[check.material],help[check.help],exchange,(check.medium?'交流 ':'用时 ')+duration(check.elapsedMs)].filter(Boolean)
+    return '<li class="j-followup"><small>相隔 '+duration(check.gapMs)+' · 模拟对话 · '+method+'</small>'+
       '<p>'+text(check.place)+' · '+text(check.partner)+'</p>'+
       detail('这次目标',check.skill)+detail('这次表现',result)+
       '<small>'+esc(conditions.join(' · '))+'</small>'+detail('你的备注',check.note)+'</li>'

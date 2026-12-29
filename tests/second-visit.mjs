@@ -89,6 +89,12 @@ export async function secondVisit({browser,dir,root,record,lock}) {
   try {
     await boot(1440,900)
     await act('journal')
+    const budget='这周只有十五分钟，日语准备旅行，英语偶尔聊两句。'
+    await act('schedule')
+    await page.fill('#priorityLanguages','英语、日语')
+    await page.fill('#timeBudget',budget)
+    await act('saveSchedule')
+    await done()
     await act('addMemory')
     await page.selectOption('#kind','goal')
     await page.fill('#memoryText',projectGoal)
@@ -98,6 +104,7 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     await close()
     await chat(lesson)
     assert(JSON.stringify(payloads.at(-1)).includes(projectGoal))
+    assert(!JSON.stringify(payloads.at(-1)).includes(budget),'free conversation')
     await act('finish','#utility')
     await act('reflect')
     await page.locator('.candidate').first().waitFor()
@@ -127,6 +134,17 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     assert((await page.innerText('#inside')).includes(clarification))
     assert(!(await page.innerText('#inside')).includes(hypothesis))
     await photo('memory')
+    await act('schedule')
+    assert.equal(await page.inputValue('#priorityLanguages'),'英语、日语')
+    assert.equal(await page.inputValue('#timeBudget'),budget)
+    for(const width of [320,390]) {
+      await page.setViewportSize({width,height:width===320?568:844})
+      assert(await page.locator('#sheet').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    }
+    if(process.argv.includes('--schedule-preview'))await page.screenshot({path:process.argv[process.argv.indexOf('--schedule-preview')+1],animations:'disabled'})
+    await act('clearSchedule')
+    await done()
+    assert.equal(await page.locator('.memory-entry').count(),2)
     await close()
     await chat('I tried pottery yesterday.')
     const after = JSON.stringify(payloads.at(-1).input)

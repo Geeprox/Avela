@@ -2,8 +2,10 @@ import {recordingTool,recordingRequest,readRecording} from './listening.mjs'
 import {voiceNote,deliveredNote} from '../web/listening.js'
 import {defaultVoice,isVoice} from '../web/live-voices.js'
 import {visualRequest,readVisual} from './studio.mjs'
-import {checkedDesk,facts} from '../web/desk.js'
+import {checkedDesk,facts,teachingIdeas,continuitySchema,amendment} from '../web/desk.js'
 import { transfer } from './transfer.mjs'
+import {guestTool,partnerInput} from './partner.mjs'
+import {invitation} from '../web/guest.js'
 import {guidance,isTurnId,request} from './planning.mjs'
 import { readFileSync } from 'node:fs'
 import { reflectionRequest, readProposals } from './reflection.mjs'
@@ -70,6 +72,13 @@ function guideTool(live) {
 }
 const steer='\n长聊或换到语音时，中间的发言可能省略。如果忘掉本人刚说的话会让你再次误解她、用错帮法或回到她已放弃的目标，优先用 guide_lesson 选留这段原话。lessonDirection 只是本课之前的打算，和她此刻的意思冲突就改写或撤掉。也可以直接交谈。'
 const liveSteer=steer+'屏幕上的可选提示由后台教师用 guide_lesson 递出。学员要看一点线索时，可以把需求委托给它。只委托，不念出、不报准备进度、不催看。offered 仅表示可取，hintOpened 表示已显示，不能断定看过或采用。superseded 表示这段时间又有新话，旧操作已经作废。以最新的话为准，仍需要时可重新委托。别等后台，也别把工具回执当成接话邀请。'
+function reviseTool(live) {
+  const properties={edition:{type:'integer'},title:{type:'string'},revise:continuitySchema.revise,
+    ...!live && {text:{type:'string',description:'直接对学员说的话，和物件同时送达。'}}}
+  return {type:'function',name:'revise_sheet',strict:true,
+    description:'商量好后可立即改眼前物件，核对合计和关联行。照抄 edition 和标题 title，revise 每项用从零起算的行号 index、原标签 was 和更新后完整的 label、detail、aside。不可改行数和图形，不把指认当决定。看不到精确原文或已过时就不改。',
+    parameters:{type:'object',properties,required:Object.keys(properties),additionalProperties:false}}
+}
 const hintTool={
   type:'function',name:'offer_hint',strict:true,
   description:'想给对方一个自己接话的机会，又有一处可能需要帮忙时，可直接用这次调用回复。那一处会画线，短提示由对方决定是否展开。不要假设对方已经看过提示。尊重拒绝，也可以直接交谈。',
@@ -80,7 +89,7 @@ const hintTool={
   },required:['text','anchor','hint'],additionalProperties:false}
 }
 const livePace=`等对方把意思说完，尤其是正在确认一件事、找词或改口时。一个开头可能接出相反的意思。没听到他究竟在问什么之前，先听，别猜着说对。句子悬着时，连简短的应声也可能打断构思。给他安静，别催、别补完或重复说你在等。让他自己说时，先别给任何提示。两个人说到一起，先给他让话，听新意思。若你刚才听错或抢答，放下自己原来的答案，回应他补上的话。仍有歧义可以只问没听清的那一点。
-在双方约定的情境里，惊讶或追问通常仍在谈故事。回应角色眼前的事，不必反复跳出戏解释虚构。对方问真实身份或要求出戏时如实回应。
+双方已约好扮演人物时，短短的惊讶、追问或对细节的质疑常常是在邀请你讲下去。沿着正在发生的事回应，给他一个能接住的具体细节，保留故事中的矛盾和分寸。无需插入身份声明。对方问真实身份、想知道你本人是否有这些经历或要求出戏时，如实区分虚构和现实。
 他在等你时，主动带他走进眼下这件事。可以自己先分享一点值得回应的细节，让他有话可说。不要先介绍练习步骤。有人只想讲自己的事，有人正需要听你示范，结合当时的上下文来判断。`
 const supportVoice='你在后台支持正在说话的老师。教学判断只针对本次委托，简洁地给出现场用得上的判断、可能的反例或适合本人的帮助。区分自述、实际表现和假设。音频可能不完整，辨音时只根据实际听见的部分，别把延迟、重叠或识别问题归因于学员。尊重本人更正、暂停和退出，角色经历不当作本人经历，资料不足时保留未知。'
 
@@ -341,6 +350,13 @@ function teachingInput({messages, memories, ...settings}, live, prior, body) {
   let limit=live ? Math.min(6800,liveByteBudget-window.reserve) : 6800
   // Keep fictional dialogue in the untrusted input, never the instruction channel.
   const latest=reportConditions && messages.findLast(m=>m.role==='user' && !m.contextOnly)
+  if(reportConditions && !settings.comparison && prior?.language===settings.language && prior.timePreference) {
+    const candidate=prefix+JSON.stringify({...settings,timePreference:prior.timePreference})
+    if(Buffer.byteLength(candidate)<=limit) {
+      settings.timePreference=prior.timePreference
+      content=candidate
+    }
+  }
   if(latest?.recording) {
     const candidate=prefix+JSON.stringify({...settings,recordingBeforeReply:latest.recording})
     if(bytes(candidate)<=limit) {
@@ -359,6 +375,13 @@ function teachingInput({messages, memories, ...settings}, live, prior, body) {
     content=candidate
   }
   reserve(records.find(item=>item.kind==='correction'))
+  if(canGuide(body,prior) && !settings.comparison && latest && !latest.contextOnly) {
+    const ideas=teachingIdeas(body.ideas)
+    if(ideas?.length) {
+      const candidate=prefix+JSON.stringify({...settings,ideas})
+      if(Buffer.byteLength(candidate)<=limit){settings.ideas=ideas;content=candidate}
+    }
+  }
   if (canGuide(body,prior) && latest && latest.rolePlay===settings.rolePlay && body.lessonDirection && lessonLine(body.lessonDirection)) {
     const candidate=prefix+JSON.stringify({...settings,lessonDirection:body.lessonDirection})
     if (Buffer.byteLength(candidate)<=limit) {
@@ -499,6 +522,7 @@ function teachingOffer(output,tools) {
   try {args=JSON.parse(call.arguments)} catch {return}
   const {required}=tool.parameters
   if (!required.every(key=>key==='guidance' ? args?.guidance!==undefined :
+      key==='edition' ? Number.isSafeInteger(args?.edition) : key==='revise' ? Array.isArray(args?.revise) :
       typeof args?.[key]===tool.parameters.properties[key].type) || Object.keys(args).length!==required.length) return
   let follow={}
   if (args.guidance!=null) {
@@ -517,6 +541,14 @@ function teachingOffer(output,tools) {
     return clip?{text,clip}:{text}
   }
   if (tool===listeningTool) return {text,offer:'listenFirst'}
+  if (tool.name==='revise_sheet') {
+    const {edition,title,revise}=args
+    return {text,edit:{edition,title,revise}}
+  }
+  if (tool.name==='offer_partner') {
+    const guest=invitation(args)
+    return guest ? {text,guest} : {text}
+  }
   if (tool===keepTool) return {text,keepExchange:true}
   if (tool.name==='guide_lesson') return lessonLine(args.direction) ?
     {text,guidance:{direction:args.direction.trim(),keep:args.keep}} : {text}
@@ -605,7 +637,10 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
     const canOffer=lesson.intent==='learn' && body.canOfferClip===true && !lesson.comparison
     const guideHere=canGuide(body,prior)
     const tools=[...canRecall?[recallTool]:[],...canOffer?[recordingTool(true)]:[],...guideHere?[guideTool(true)]:[]]
-    const consultation=(guideHere?liveSteer:'')+(canOffer?soundPolicy:'')+(canRecall?'如果以往的提示、未解问题或本人更正能改变接下来的帮助，可以委托后台教师按主题查阅学习记录。':'')
+    if(guideHere && body.canInvitePartner===true && !lesson.comparison) tools.push(guestTool(true))
+    if(lesson.intent==='learn' && body.canRevise===true && !lesson.comparison)tools.push(reviseTool(true))
+    const consultation=(guideHere?liveSteer:'')+(canOffer?soundPolicy:'')+(canRecall?'如果以往的提示、未解问题或本人更正能改变接下来的帮助，可以委托后台教师按主题查阅学习记录。':'')+
+      (tools.some(t=>t.name==='offer_partner')?'想让另一位不知道答案的人接话时，可委托后台用 offer_partner 递出邀请。接受后才换人。本人继续聊就跟着她，不催促。':'')
     const { sdp, eagerness = 'low', voiceId = defaultVoice } = body
     if (!['low', 'medium', 'high'].includes(eagerness)) throw error(400, '请选择合适的回应时机。')
     return connectLive(sdp,voiceId,{
@@ -647,8 +682,10 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
     const {input,origins}=teachingInput(lesson,false,prior,body)
     const tools=[]
     if (body.intent==='learn') {
+      if(body.canRevise===true && !lesson.comparison && lesson.desk?.edition && !lesson.desk.partial)tools.push(reviseTool(false))
       if (body.canOfferClip===true && !lesson.comparison) tools.push(recording)
       if (body.canInviteListening===true) tools.push(listeningTool)
+      if (canGuide(body,prior) && body.canInvitePartner===true && !lesson.comparison) tools.push(guestTool(false))
       const follow=canGuide(body,prior) && body.canLeaveSpace===true && !body.opening
       if (body.canOfferHint===true) tools.push(follow?withGuidance(hintTool):hintTool)
       if (lesson.messages.at(-1)?.role==='user') {
@@ -668,7 +705,13 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
         (tools.includes(recording)?soundPolicy:'')+(tools.includes(keepTool)?'\n长聊或换到语音时，中间的对话可能省略。若丢掉刚才那句话会让你用错帮法，优先用 keep_exchange 回答。也可以直接回答或给提示。':'')+
         '\n现在通过文字直接和学习者交流。只有本次随附的设置、获准使用的背景资料与文字，没有原声、相机或私人手记。除非被要求详细讲解，像口语一样只说一两句短话，开场也一样。纯文本，不用表情、列表或小标题。',
     }, key, signal, 120_000)
-    return extractReply(data,{tools})
+    const result=extractReply(data,{tools})
+    if(result.edit) {
+      const current=checkedDesk(body.desk)
+      if(result.edit.edition!==current?.edition || result.edit.title!==current?.material?.title ||
+        !amendment(current?.material,result.edit.revise))delete result.edit
+    }
+    return result
   }
 
   async function clip(body,key,signal) {
@@ -690,6 +733,12 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
   }
 
   async function practice(body,key,signal,memories = [],prior) {
+    if (body.phase==='partner' || body.phase==='speak') {
+      const {instructions,input}=partnerInput(body)
+      if (body.phase==='speak') return connectLive(body.sdp,body.guest.voice,
+        {speech_eagerness:'low',instructions,input:liveInput(input)},key,signal)
+      return extractReply(await post('responses',{model:studioModel,store:false,instructions,input},key,signal,45000))
+    }
     const lesson = context(body,memories)
     return transfer({
       body:{...body,...lesson}, memories:lesson.memories, model, longTerm:guidance(prior),target:prior?.studyTarget,
@@ -698,6 +747,7 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
   }
 
   const design = kind=>async (body,key,signal,memories=[],prior)=>{
+    if(body?.memoryRevision===null)prior=undefined
     const lesson=context(body,memories,false,prior)
     if (kind==='plan' && lesson.intent==='free') throw error(403,'本次仅聊天。')
     if (kind==='plan') {
@@ -751,7 +801,9 @@ export function createProvider({ fetchImpl = globalThis.fetch, liveModel = 'gpt-
     const lesson=context(body,[])
     const payload=visualRequest(body,lesson,studioModel)
     const {text,usage}=extractReply(await post('responses',payload,key,signal,body.forecast===true?15_000:38_000),{structured:true})
-    return {...readVisual(text,body.forecast===true,body.canPrepareClip===true && !lesson.comparison),usage}
+    return {...readVisual(text,body.forecast===true,body.canPrepareClip===true && !lesson.comparison,
+      body.canPrepareIdeas===true && lesson.intent==='learn' && !lesson.comparison,
+      lesson.intent==='learn' && !lesson.comparison ? body : undefined),usage}
   }
 
   async function backdrop({situation},key,signal) {
