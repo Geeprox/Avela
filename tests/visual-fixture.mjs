@@ -8,6 +8,8 @@ export function keepVisual(payload) {
 }
 
 export function emptyPreparation(payload) {
+  if(payload.text?.format?.name==='avela_coach')
+    return Response.json({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'{"ideas":[]}'}]}]})
   if(payload.text?.format?.name!=='avela_scenario' ||
     !Array.isArray(JSON.parse(payload.input[0].content).recentTitles))return
   const plain={title:'',place:'',role:'',situation:''}

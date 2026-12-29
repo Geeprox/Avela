@@ -1,4 +1,5 @@
-import {facts,validForecast,validVisual,observedSpeech,teachingIdeas,amendment,carryQuotes} from './desk.js'
+import {publicPage} from './guest.js'
+import {facts,validForecast,validVisual,observedSpeech,amendment,carryQuotes} from './desk.js'
 
 const $=name=>document.getElementById(name)
 const element=(tag,words)=>{
@@ -65,44 +66,33 @@ export function paceMark(name,start) {
 export function createDesk({api,current,recentSpeakers,allowed,receipt,update,art,focus,listening,now=()=>performance.now()}) {
   const holder=$('material'),paper=$('paper'),open=$('showPaper')
   let material=null,point=null,opportunity='',folded=false
-  let suggestions,quotes=[]
-  let optional
-  function suggest(scene) {
-    if(!allowed() || folded || recentSpeakers().length || current().rolePlay)return
-    const idea='可放弃的备课想法，尚未发生。'+scene.title+' · '+scene.situation
-    if(teachingIdeas([idea])) {
-      optional=[idea]
-      update({ideas:optional})
-      paceMark('lateIdea')
-    }
-  }
+  let shared,quotes=[]
   let utterance,serial=0,edition=0
-  function ideas() {
-    if(!allowed() || folded)return
-    const {rolePlay,language,messages}=current()
-    if(!suggestions) {
-      if(optional && !rolePlay && (!recentSpeakers().length ||
-        recentSpeakers().length===1 && messages.at(-1)?.role==='user'))return optional
-      optional=undefined
-      return
-    }
-    // Object identity stays local. A later "Nice" cannot revive an old idea.
-    const {last,options,source}=suggestions
-    const speakers=recentSpeakers()
-    const offset=speakers.indexOf(source)-speakers.length
-    if(offset!==-1 && !(offset===-2 && messages.at(-1)?.role==='user')) return
-    const origin=messages.filter(m=>m.role==='user').at(offset)
-    if(rolePlay!==suggestions.rolePlay || language!==suggestions.language || !origin || origin.gapBefore ||
-      JSON.stringify(observedSpeech(origin))!==last)return
-    return options
-  }
   let pointedAt,standby,highlight,scroll=0
   let timer,job,epoch=0,budget=0,queued=false,earliest=0,last='',started
   function elapsed() {return started===undefined ? 0 : Math.floor((now()-started)/1000)}
   function begin() {started??=now()}
   function value() {return {material:folded?null:material,point:folded?null:point,opportunity,...quotes.length && {quotes},
     ...material && !folded && {edition}}}
+  function share(reference,mount,onPoint) {
+    const page=publicPage(value(),reference)
+    if(shared || !page || holder.hidden)return
+    stop()
+    const parent=holder.parentElement,sibling=holder.nextSibling,top=paper.scrollTop
+    const get=()=>shared===onPoint && publicPage(value(),reference)
+    shared=onPoint
+    mount.append(holder)
+    paper.scrollTop=top
+    return {get,release(){
+      if(shared!==onPoint)return
+      shared=undefined
+      const offset=paper.scrollTop
+      parent.insertBefore(holder,sibling)
+      paper.scrollTop=offset
+    }}
+  }
   function notify(pointer=false) {
+    if(shared) {shared(point);return}
     const data=facts(value())
     const selection={pointed:data.pointed,visible:data.visible,item:material?.rows[point]}
     update({...pointer?selection:data,elapsedSeconds:elapsed()})
@@ -153,13 +143,12 @@ export function createDesk({api,current,recentSpeakers,allowed,receipt,update,ar
     content.className='entries'
     const select=index=>{
       point=point===index?null:index
-      suggestions=undefined
       listening?.repoint()
       pointedAt=learner()
       mark()
       pause()
       notify(true)
-      consider(true)
+      if(!shared)consider(true)
     }
     let group,name
     for(const [index,item] of material.rows.entries()) {
@@ -219,8 +208,6 @@ export function createDesk({api,current,recentSpeakers,allowed,receipt,update,ar
     standby=null
   }
   function stop() {
-    suggestions=undefined
-    optional=undefined
     quotes=[]
     utterance=undefined
     listening?.clear()
@@ -253,7 +240,7 @@ export function createDesk({api,current,recentSpeakers,allowed,receipt,update,ar
     return JSON.stringify([serial,rows.length,rows.at(-1)?.text])
   }
   function consider(immediate=false) {
-    if(!allowed() || folded || budget>=36) return
+    if(shared || !allowed() || folded || budget>=36) return
     clearTimeout(timer)
     // Coalesce deltas. This is an API traffic budget, never a turn detector.
     timer=setTimeout(predict,Math.max(immediate?0:520,earliest-now()))
@@ -327,7 +314,7 @@ export function createDesk({api,current,recentSpeakers,allowed,receipt,update,ar
     }
   }
   async function predict() {
-    if(!allowed() || folded || budget>=36) return
+    if(shared || !allowed() || folded || budget>=36) return
     if(job) {queued=true;return}
     const input=snapshot()
     const key=JSON.stringify([input,point])
@@ -348,10 +335,10 @@ export function createDesk({api,current,recentSpeakers,allowed,receipt,update,ar
     const reserve=standby && {brief:standby.brief,title:standby.material?.title,building:!!standby.job}
     try {
       const result=await api('visual',{...input,desk:value(),elapsedSeconds:elapsed(),
-        ...forecast && {forecast,reserve,canPrepareIdeas:true,canRevise:true,background:art().background(),
+        ...forecast && {forecast,reserve,canRevise:true,background:art().background(),
           ...listening && {canPrepareClip:true,...listening.facts()}}},job.signal)
       if(epoch!==version || !allowed() || folded)return
-      const {usage,sound,ideas:options,remember,revise,...reply}=result
+      const {usage,sound,remember,revise,...reply}=result
       if(usage)receipt({title:'随堂材料',usage})
       const ahead=validForecast(reply)
       if(!ahead && !validVisual(reply))return
@@ -366,12 +353,6 @@ export function createDesk({api,current,recentSpeakers,allowed,receipt,update,ar
         const next=carryQuotes(remember,quotes,input.messages)
         if(next)quotes=next
         if(reply.change==='keep' && revise && fresh(at))reviseSheet({edition,title:original?.title,revise},sent)
-      }
-      if(ahead && teachingIdeas(options)) {
-        const last=input.messages.findLast(m=>m.role==='user')
-        const wasPresent=!!suggestions
-        suggestions=source && last && options.length ? {source,last:JSON.stringify(last),options,rolePlay:current().rolePlay,language:input.language} : null
-        if(suggestions || wasPresent)update({ideas:ideas()||[]})
       }
       opportunity=reply.opportunity
       if(ahead) {
@@ -431,5 +412,5 @@ export function createDesk({api,current,recentSpeakers,allowed,receipt,update,ar
     }
     return true
   }
-  return {begin,elapsed,consider,notify,stop,reset,value,prime,ideas,reviseSheet,suggest}
+  return {begin,elapsed,consider,notify,stop,reset,value,prime,reviseSheet,share}
 }

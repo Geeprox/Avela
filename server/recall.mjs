@@ -86,7 +86,7 @@ export function lessonRecord(memories,language,{messages,goal,query,intent}) {
   if (selection.version!==record.version) throw Object.assign(new Error('计划已变化，请重新打开。'),{status:409})
   const suggested=selection.related || selection.candidate
   const current=new Set(record.plan?.profile?.map(item=>item.provenance?.id))
-  const result={...record,history:selection.items.filter(item=>!current.has(item.provenance.id))}
+  const result={...record,...selection.sequence && {sequence:selection.sequence},history:selection.items.filter(item=>!current.has(item.provenance.id))}
   const preference=intent==='learn' && memories.timePreference?.(record.language)
   if(preference)result.timePreference=preference
   const alreadyLinked=suggested?.candidate && record.connections?.some(x=>
@@ -121,6 +121,9 @@ export function learningClues(query, record, items) {
   const correction=ranked.find(x=>x.clue.kind==='correction'||x.clue.provenance?.origin==='correction')?.clue
   const clues=[]
   const result={language,clues}
+  const continuity=advice?.continuity
+  if (continuity && ranked.some(({clue})=>clue.before && !clue.candidate && continuity.visits.some(x=>
+    x.at===clue.after.provenance.at && x.skill===clue.after.skill))) result.continuity=continuity
   for (const clue of new Set([correction,...ranked.map(x=>x.clue)].filter(Boolean))) {
     if (Buffer.byteLength(JSON.stringify({...result,clues:[...clues,clue]}))<=6000) clues.push(clue)
   }

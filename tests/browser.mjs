@@ -1,4 +1,5 @@
 import {keepVisual,emptyPreparation} from './visual-fixture.mjs'
+import {sameTable} from './a44-browser.mjs'
 import {independentConversation} from './a35-browser.mjs'
 import {asLearner,profiles} from './profiles.mjs'
 import {offlineSamples} from './samples.mjs'
@@ -125,7 +126,7 @@ const provider = createProvider({fetchImpl:async (url,request) => {
   if (url.endsWith('/responses')) return Response.json({output:[{type:'message',role:'assistant',
     content:[{type:'output_text',text:syntheticReply(body)}]}],usage:{input_tokens:20,output_tokens:8}})
   assert.equal(body.transport.type,'webrtc')
-  const answer = await peer.evaluate(async ({sdp,sample})=>{
+  const answer = await peer.evaluate(async ({sdp,sample,ferry})=>{
     const pc = window.pc = new RTCPeerConnection()
     window.actions = []
     window.desk = []
@@ -150,6 +151,7 @@ const provider = createProvider({fetchImpl:async (url,request) => {
         window.send({type:'session.started'})
         if (sample) {
           window.signalUntil=performance.now()+850
+          if (ferry) window.send({type:'session.output_transcript.delta',delta:'Are you taking the morning ferry?',start_ms:50,end_ms:790})
           return
         }
         window.send({type:'session.output_transcript.delta',delta:'I tried',start_ms:50,end_ms:260})
@@ -182,7 +184,7 @@ const provider = createProvider({fetchImpl:async (url,request) => {
       pc.onicegatheringstatechange=()=>{ if(pc.iceGatheringState === 'complete') resolve() }
     })
     return pc.localDescription.sdp
-  },{sdp:localOnly(body.transport.sdp),sample:!body.session.delegation})
+  },{sdp:localOnly(body.transport.sdp),sample:!body.session.delegation,ferry:JSON.stringify(body.session.input).includes('Harbour Line')})
   return Response.json({transport:{sdp:localOnly(answer)}})
 }})
 try {
@@ -267,6 +269,7 @@ try {
     const close = ()=>page.keyboard.press('Escape')
     async function meet() {
       if(guestOnly || !arrivalOnly) data.partner=await independentConversation({page,peer,provider,requests})
+      if(guestOnly || !arrivalOnly)data.table=await sameTable({page,peer,provider,requests})
       if(guestOnly) return
       if(studioOnly || !(turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly))
         data.studio=await studioClass({page,peer,provider,mobile:mobileOnly && {dir,lock,shots:process.argv.includes('--mobile-preview') && path.join(root,'docs')},preview:process.argv.includes('--a25-preview') && path.join(root,'docs','a25-table.jpg')})

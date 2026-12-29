@@ -245,6 +245,12 @@ export class Thread {
         reply.rolePlay===this.rolePlay && this.#overlapAfter.has(reply)) return reply.text.trim()
   }
 
+  // Only the conditions attached to this exact spoken reply. No text or audio.
+  listeningContext(entry) {
+    if(!entry?.voice || entry.role!=='user')return {}
+    const cue=this.#cues.get(entry)
+    return {...cue && {cue:{...cue}},...this.#overlapAfter.has(entry) && {overlapAfter:true}}
+  }
   present(observation) {
     const item=this.fragments?.at(-1)
     const latest=this.entries.at(-1)

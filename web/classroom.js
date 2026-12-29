@@ -1,3 +1,4 @@
+import {createCoach} from './coach.js'
 import {createDesk,paceMark} from './studio.js'
 import {createPlanning} from './planning.js'
 import {createScenes,createPreparation} from './scenarios.js'
@@ -11,7 +12,7 @@ import {createCoast} from './coast.js'
 import {introLine} from './journey.js'
 import {createFolio} from './folio.js'
 import {createTransfer} from './transfer.js'
-import {invitation} from './guest.js'
+import {invitation,publicPage} from './guest.js'
 import {createJournal} from './memory.js'
 import {identityMenu,restoreLearner,expiredSession} from './learners.js'
 
@@ -266,11 +267,11 @@ async function enterLesson(voiceMode,{record,firstReview,message,use,compare=fal
   // If the preview isn't ready, start with the current learning goal. Never
   // stage yesterday's scene or let a late draft replace today's conversation.
   const room=new Thread()
-  const prepared=preparation.take(use,!compare && prefs.materials!==false && ((scene,usage)=>{
+  const prepared=preparation.take(use,!compare && ((scene,usage)=>{
     if(thread!==room || mode!=='learn' || studio.current() || comparison || prefs.language!==record?.language ||
       journal.revision()!==revision || planning.current()?.version!==record?.version || !record?.automatic)return
     if(usage)teaching.receipt({title:'情境设计',usage})
-    desk.suggest(scene)
+    coach.suggest(scene)
   }))
   paceMark(prepared?.scene?'warmEntry':'coldEntry')
   mode='learn'
@@ -542,7 +543,9 @@ function renderContent(forceBottom=true) {
     if (!hint) line.textContent = subtitles==='film' && latest?.voice ? currentSentence(words) : words
     if (!voice && !pending && thread.offersListening) tools+=button('listenFirst','先听听','active','headset')
     if (!pending && offered() && (!voice || voice.phase==='active')) {
-      tools+=button('meetGuest','和'+invite.task.partner+'聊聊','active','lines')
+      const {partner,edition}=invite.task
+      const label=edition?'和'+partner+'共看「'+desk.value().material.title+'」':'和'+partner+'聊聊'
+      tools+=button('meetGuest',voice && !voice.muted?'语音 · '+label:label,'active',voice && !voice.muted?'mic':'lines')
     } else if (latest && !hide) tools += voice && subtitles==='film'
       ? '<button data-act="save" aria-label="摘入手记" title="摘入手记">'+ico('bookmark',17)+'</button>'
       : button('save','摘入手记','','bookmark')
@@ -632,7 +635,7 @@ function respectLimits() {
   const wasComparing=comparison
   if (limits.noAssessment || limits.privateSession) {
     thread.clearGuidance()
-    desk.reset()
+    resetTeaching()
     studio.clearImage()
     planning.cancel()
     journal.invalidate()
@@ -668,6 +671,7 @@ function context(reflection=false,identify=false) {
 }
 
 const journal = createJournal({
+  choices:Object.keys(welcome),
   prefix,changed:()=>planning.sync(),saved:()=>planning.afterLesson(true),
   api, ui:{sheet,close,button,esc,notice}, ready, busy:()=>!!(pending || voice),
   nas:()=>account.hosted?'server':!!account.nas,lesson:()=>context(true), language:()=>prefs.language, receipt:entry=>thread.receipts.push(entry),
@@ -675,7 +679,7 @@ const journal = createJournal({
     preparation.cancel()
     planning.cancel()
     studio.stop()
-    desk.reset()
+    resetTeaching()
     studio.clearImage()
     if (studio.source()!=='own') studio.reset()
     practice.invalidate()
@@ -703,27 +707,31 @@ const practice = createTransfer({
 function offered() {
   return invite && invite.thread===thread && invite.language===prefs.language &&
     invite.revision===journal.revision() && invite.role===thread.rolePlay &&
-    invite.start===thread.start && !comparison && mode==='learn' && !thread.limits().noAssessment
+    invite.start===thread.start && !comparison && mode==='learn' && !thread.limits().noAssessment &&
+    !thread.limits().privateSession && (!invite.task.edition || !!publicPage(desk.value(),invite.task.edition))
 }
 function offerPartner(args) {
   const task=invitation(args)
-  if(!task || comparison || mode!=='learn' || thread.limits().noAssessment)return false
+  if(!task || comparison || mode!=='learn' || thread.limits().noAssessment || thread.limits().privateSession ||
+      task.edition && !publicPage(desk.value(),task.edition))return false
   invite={task,thread,language:prefs.language,revision:journal.revision(),role:thread.rolePlay,start:thread.start}
   renderContent(false)
   return true
 }
-function meetGuest() {
+function meetGuest(handoff) {
   if(!offered() || pending)return
   if(voice) {
     if(voice.phase!=='active')return
-    voice.next='partner'
+    voice.next=voice.muted?'partnerText':'partner'
     voice.session.end()
     return
   }
   const {task}=invite
   invite=null
   renderContent(false)
-  practice.meet(task)
+  stopTeaching()
+  practice.meet(task,{handoff:handoff===true,
+    share:task.edition && ((mount,onPoint)=>desk.share(task.edition,mount,onPoint))})
 }
 
 const teaching = {api,ready,busy:()=>!!(pending || voice),lesson:()=>context(true),
@@ -765,13 +773,24 @@ recording.onclick=()=>{
   }
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)listening.pause()})
-const desk=createDesk({api,listening,current:()=>context(),receipt:teaching.receipt,art:()=>studio,
+const assistance={api,current:()=>context(),receipt:teaching.receipt,
   recentSpeakers:()=>thread.entries.slice(thread.start).filter(m=>m.role==='user').slice(-2),
-  focus:()=>thread.direction(prefs.language) || planning.current()?.plan?.focus?.slice(0,200),
+  focus:()=>thread.direction(prefs.language) || planning.current()?.plan?.focus?.slice(0,200)}
+const coach=createCoach({...assistance,
+  allowed:()=>ready() && mode==='learn' && journal.revision()!==null && !thread.limits().noAssessment &&
+    !thread.limits().privateSession && !comparison && !voice?.byEar && voice?.phase!=='closing',
+  update:info=>{
+    if(voice?.teaching && voice.phase==='active')voice.session.inform(info)
+  }
+})
+function stopTeaching(){coach.stop();desk.stop()}
+function resetTeaching(){coach.reset();desk.reset()}
+const desk=createDesk({...assistance,listening,art:()=>studio,
   allowed:()=>ready() && mode==='learn' && prefs.materials!==false && !thread.limits().noAssessment &&
     !thread.limits().privateSession && !comparison && !voice?.byEar && voice?.phase!=='closing',
   update:info=>{
     thread.expose(desk.value().material)
+    if(invite?.task.edition && !offered()) {invite=null;renderContent(false)}
     if(voice?.teaching && voice.phase==='active') voice.session.inform(info)
   }
 })
@@ -779,11 +798,11 @@ function classroomFacts(){
   if(mode!=='learn' || thread.limits().noAssessment) return {}
   const canGuide=(!comparison || !!studyId) && journal.revision()!==null && !thread.limits().privateSession
   return {elapsedSeconds:desk.elapsed(),canInvitePartner:canGuide && !comparison,...canGuide &&
-    {canGuide,lessonDirection:thread.direction(prefs.language),ideas:desk.ideas()},
+    {canGuide,lessonDirection:thread.direction(prefs.language),ideas:coach.ideas()},
     ...canOfferClip() && {canOfferClip:true,...listening.facts()},
     ...prefs.materials!==false && {desk:desk.value(),canRevise:!comparison && !thread.limits().privateSession}}
 }
-const studio = createScenes({...teaching,prefs,resetDesk:desk.reset,apply(prepared){
+const studio = createScenes({...teaching,prefs,resetDesk:resetTeaching,apply(prepared){
   preparation.cancel()
   if (mode==='home') mode='learn'
   thread.setRolePlay(!!studio.current())
@@ -817,7 +836,7 @@ function preparationScope() {
   const {language,version}=record,memoryRevision=journal.revision(),materials=prefs.materials!==false
   if(!Number.isSafeInteger(memoryRevision))return
   return {owner:person.id,language,version,memoryRevision,focus:record.plan.focus,materials,
-    key:JSON.stringify([person.id,language,version,memoryRevision,materials])}
+    key:JSON.stringify([person.id,language,version,memoryRevision,materials,journal.dayKey()])}
 }
 const preparation=createPreparation({api,scope:preparationScope,storage:()=>sessionStorage,
   refresh:()=>renderContent(false)})
@@ -934,7 +953,7 @@ function recap() {
     (history.length || receipts ? button('reset',person?'回到今日课堂':'结束并清空对话','primary') : button('close','返回','primary'))+
     (panel?'<div id="followup">'+panel+'</div>':'')+
     '<div class="recap-links">'+(history.length?button('readTranscript','本次对话','','lines'):'')+
-    (receipts?button('readUsage','本次用量'):'')+'</div>','recap')
+    (graded?journal.timeLink():'')+(receipts?button('readUsage','本次用量'):'')+'</div>','recap')
   const back=button('recap','返回回顾','row')
   const openUsage=$('inside').querySelector('[data-act=readUsage]')
   const openTranscript=$('inside').querySelector('[data-act=readTranscript]')
@@ -958,7 +977,7 @@ function handleVoice(call,event) {
     if(note && ['partial','unplayed'].includes(note.state) && call.phase==='active' && canOfferClip())
       call.session.inform({recording:note})
     if (update && call.phase==='active' && call.teaching && call.withHistory) call.session.observe(update)
-    if (call.phase==='active') desk.consider()
+    if (call.phase==='active') {coach.consider();desk.consider()}
     journal.invalidate(event.role === 'user')
     renderContent(false)
     return
@@ -966,7 +985,7 @@ function handleVoice(call,event) {
   if (event.type === 'notice') { notice(event.message); return }
   if (event.type === 'end') {
     clearInterval(tick)
-    desk.stop()
+    stopTeaching()
     voice = null
     if (call.began) thread.dismissOffer()
     thread.finishAudio(event.confirmed && !event.message)
@@ -979,14 +998,17 @@ function handleVoice(call,event) {
     else render()
     if (!call.began && !call.next && writing && !$('sheet').open) $('draft').focus({preventScroll:true})
     if (call.next==='review') planning.afterLesson()
-    if (call.next === 'partner') meetGuest()
+    if (call.next==='partner' || call.next==='partnerText') {
+      if(offered())meetGuest(call.next==='partner' && !!event.confirmed && !event.message)
+      else notice('邀请已过期。')
+    }
     else if (call.next === 'review') recap()
     else if (lastError) notice(lastError)
     return
   }
   if (event.type === 'state') {
     call.phase = event.value
-    if(call.phase==='closing')desk.stop()
+    if(call.phase==='closing')stopTeaching()
     if (event.value === 'active') {
       thread.dismissOffer()
       call.restore=null
@@ -994,7 +1016,8 @@ function handleVoice(call,event) {
       desk.begin()
       if(call.teaching) {
         if(call.desk!==JSON.stringify(desk.value())) desk.notify()
-        if(desk.ideas()?.length && !call.byEar)call.session.inform({ideas:desk.ideas()})
+        if(coach.ideas()?.length && !call.byEar)call.session.inform({ideas:coach.ideas()})
+        coach.consider(true)
         if(!studio.current()) desk.consider(true)
       }
       let lastClock=desk.elapsed()
@@ -1183,10 +1206,11 @@ async function send(opening=false) {
     if(result.text)paceMark('textReply',sent)
     if(result.guest)offerPartner(result.guest)
     if(result.clip && canOfferClip())listening.offer(result.clip)
+    coach.consider(true)
     desk.consider()
     if (result.usage) thread.receipts.push({title:'文字 · 模型用量',usage:result.usage})
   } catch (err) {
-    if(pending===request) desk.stop()
+    if(pending===request) stopTeaching()
     if (!opening) {
       thread.restoreDraft()
       $('draft').value = text
@@ -1310,7 +1334,7 @@ const actions = {
       mode='home'
       return actions.reset()
     }
-    if (!voice) {desk.stop();planning.afterLesson();return recap()}
+    if (!voice) {stopTeaching();planning.afterLesson();return recap()}
     voice.next = 'review'
     voice.session.end()
   },

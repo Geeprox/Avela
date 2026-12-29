@@ -1,4 +1,4 @@
-import {observedConditions,observedCue,observedOverlapAfter,revisitBasis,checkCounts,validWindow} from './evidence.js'
+import {observedConditions,observedCue,observedOverlapAfter,revisitBasis,checkCounts,practiceReturns,validWindow} from './evidence.js'
 
 const sources = {
   observed:'课堂表现',
@@ -250,13 +250,23 @@ export function journeyView({record,person,tab,esc,button,busy,archive,canCompar
     if (!study || !Object.hasOwn(studyStates,study.status)) return ''
     const {label,action,button:title}=studyStates[study.status]
     const proposed=study.status==='proposed'
+    const grouped=new Map()
+    for (const row of study.checks) {
+      if (!grouped.has(row.sourceId)) grouped.set(row.sourceId,[])
+      grouped.get(row.sourceId).push(row)
+    }
+    const practice=study.trials.filter(t=>t.source?.basis==='observed' && t.source.provenance?.id===t.sourceId)
+      .map(t=>({method:t.method,at:t.source.provenance.at,checks:grouped.get(t.sourceId)||[]}))
     const methods=study.methods.map(method=>{
       const trials=study.trials.filter(t=>t.method===method && t.source?.basis==='observed' &&
         t.sourceId && t.source.provenance?.id===t.sourceId)
       const linked=new Set(trials.map(t=>t.sourceId))
       const counts=checkCounts(study.checks.filter(c=>linked.has(c.sourceId)))
       const total=counts.independent+counts.assisted+counts.notYet
-      const summary=total?['新题 '+total+' 次',counts.independent && '独立完成 '+counts.independent+' 次',
+      const {first,changed}=practiceReturns(method,practice)
+      const visits=first.assisted+first.independent+first.notYet
+      const summary=visits?[trials.length+' 次练习','换新题 '+total+' 次',
+        '初次独立完成 '+first.independent+' / '+visits,changed && '后来有变化'].filter(Boolean).join(' · '):total?['新题 '+total+' 次',counts.independent && '独立完成 '+counts.independent+' 次',
         counts.assisted && '借助提示或示范 '+counts.assisted+' 次',counts.notYet && '未达成 '+counts.notYet+' 次'].filter(Boolean).join(' · '):''
       return '<li><strong>'+text(method)+'</strong>'+(summary?'<small>'+summary+'</small>':'')+
         (trials.length?'<ol>'+trials.map(attempt).join('')+'</ol>':'')+'</li>'

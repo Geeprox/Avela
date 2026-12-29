@@ -187,6 +187,28 @@ export function createHistory(db,reject) {
     WHERE c.language=? AND b.fact IS NOT NULL AND a.fact IS NOT NULL`
   const relatedTo=db.prepare(`${pairs} AND (c.before_id=? OR c.after_id=?) ORDER BY c.rowid DESC LIMIT 1`)
   const recent=db.prepare(`${pairs} ORDER BY a.at DESC,c.rowid DESC LIMIT 4`)
+  // Follow only the links the teacher actually made. A withdrawn observation
+  // removes both incident edges, so a later read cannot jump across the gap.
+  const parent=db.prepare(`${pairs} AND c.same_lesson=0 AND c.after_id=?`)
+  const children=db.prepare(`${pairs} AND c.same_lesson=0 AND c.before_id=? ORDER BY c.rowid DESC LIMIT 48`)
+  function sequence(language,start) {
+    if(!start || start.candidate || start.sameLesson) return {}
+    const edges=new Map(),queue=[start.after.provenance.id],seen=new Set()
+    for (const id of queue) {
+      if (seen.has(id)) continue
+      if (edges.size>=48) break
+      seen.add(id)
+      for (const row of [parent.get(language,id),...children.all(language,id)]) {
+        if (!row) continue
+        const pair=connection(row),a=pair.before.provenance,b=pair.after.provenance
+        if (edges.has(b.id) || !(Date.parse(a.at)<Date.parse(b.at))) continue
+        edges.set(b.id,pair)
+        queue.push(a.id,b.id)
+        if (edges.size>=48) break
+      }
+    }
+    return edges.size>=2 ? {sequence:[...edges.values()]} : {}
+  }
   const markWithdrawn=db.prepare(`INSERT INTO evidence (language,id) VALUES (?,?)
     ON CONFLICT(language,id) DO UPDATE SET at=NULL, fact=NULL`)
   const erase=db.prepare(`UPDATE evidence SET at=NULL,fact=NULL WHERE language=? AND fact IS NOT NULL
@@ -328,12 +350,15 @@ export function createHistory(db,reject) {
       const {items,pair,hits}=select(rows,query,limit,!connections?.length || !!query.trim(),plan)
       if (connections?.length) for (const id of hits) {
         const link=relatedTo.get(language,id,id)
-        if (link) return {version,items,related:connection(link)}
+        if (link) {
+          const related=connection(link)
+          return {version,items,related,...sequence(language,related)}
+        }
       }
       // An explicit link for a different skill should not hide today's contrast.
       const candidate=pair && (!connections?.length || pair.score>0) && {before:fact(language,pair.before),after:fact(language,pair.after),
         material:'unsure',outcome:'unclear',candidate:true}
-      return {version,items,...candidate && {candidate}}
+      return {version,items,...candidate ? {candidate}:sequence(language,connections?.[0])}
     }
     const items=[]
     let last

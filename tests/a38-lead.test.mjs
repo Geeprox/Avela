@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createProvider} from '../server/provider.mjs'
 import {forecast} from './a31-fixture.mjs'
-import {createDesk} from '../web/studio.js'
+import {createCoach} from '../web/coach.js'
 
 const idea=['如果她也有过这种经历，可以分享其中意外的地方。','她如果有顾虑，可以聊自己的感受。']
 const body={intent:'learn',language:'英语',memoryRevision:null,forecast:true,canPrepareIdeas:true}
@@ -49,15 +49,11 @@ test('没有画面也能预想不同机会，内容只进入当下的普通教�
 })
 
 test('同一句短答不复活旧想法，换人或关掉备课后不接收迟到结果',async t=>{
-  const paper={addEventListener(){},querySelectorAll(){return []},replaceChildren(){},classList:{toggle(){}}}
-  globalThis.document={getElementById:()=>paper}
-  globalThis.ResizeObserver=class {observe(){}}
-  t.after(()=>{delete globalThis.document;delete globalThis.ResizeObserver})
   const messages=structuredClone(turns),seen=[]
   let pending=Promise.withResolvers(),ready=Promise.withResolvers(),active=true
-  const desk=createDesk({api:()=>{ready.resolve();return pending.promise},allowed:()=>active,focus:()=>'',receipt(){},
+  const desk=createCoach({api:()=>{ready.resolve();return pending.promise},allowed:()=>active,focus:()=>'',receipt(){},
     current:()=>({language:'英语',messages}),recentSpeakers:()=>messages.filter(m=>m.role==='user').slice(-2),
-    art:()=>({direct(){},background(){},discard(){}}),update:item=>seen.push(item),now:()=>0})
+    update:item=>seen.push(item),now:()=>0})
   t.after(()=>desk.stop())
   const deliver=async()=>{
     pending.resolve({...forecast,ideas:idea})

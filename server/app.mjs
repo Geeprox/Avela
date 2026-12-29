@@ -36,7 +36,7 @@ const assets = new Map([
   ['/scenes/desk.webp','image/webp'],['/scenes/coast.webp','image/webp'],
   ['/scenes/inlet.svg','image/svg+xml'],
   ...liveVoices.map(({id})=>['/voices/'+id+'.mp3','audio/mpeg']),
-  ...['classroom','listening','tide','coast','folio','spreads','voice','audition','live-voices','voice-picker','thread','evidence','icons','memory','desk','studio','transfer'].map(name => ['/' + name + '.js','text/javascript; charset=utf-8']),
+  ...['classroom','listening','tide','coast','folio','spreads','voice','audition','live-voices','voice-picker','thread','evidence','icons','memory','schedule','coach','desk','studio','transfer'].map(name => ['/' + name + '.js','text/javascript; charset=utf-8']),
   ...['harbour','train'].flatMap(place => [
     ['/scenes/' + place + '.webp','image/webp'], ['/scenes/' + place + '.mp3','audio/mpeg']
   ])
@@ -215,6 +215,8 @@ export async function launch({port = 0, edge, hosted, vault, memoryFile = ':memo
         }
       }
       const limits=restrictions(body.messages)
+      if (route==='/api/coach' && (limits.noAssessment || limits.privateSession || body.comparison))
+        return fail(403,'本次不备课。')
       if (limits.privateSession) body.memoryRevision=null
       if (limits.noAssessment) body.intent='free'
       if (limits.stopComparison) body.comparison=false
@@ -335,7 +337,7 @@ export async function launch({port = 0, edge, hosted, vault, memoryFile = ':memo
         }
       }
       if (route==='/api/connectivity') return json(res,200,await provider.connectivity(abort.signal))
-      if (!['/api/live','/api/chat','/api/reflect','/api/transfer','/api/plan','/api/scenario','/api/check','/api/clip','/api/backdrop','/api/visual'].includes(route)) return fail(404,'没有这项服务。')
+      if (!['/api/live','/api/chat','/api/reflect','/api/transfer','/api/plan','/api/scenario','/api/check','/api/clip','/api/backdrop','/api/visual','/api/coach'].includes(route)) return fail(404,'没有这项服务。')
       if (route === '/api/reflect' && !useMemory) return fail(400,'请先开启教师记忆。')
       if (edge && !['prepare','finish'].includes(phase)) return fail(403,'请更新 Mac 上的 Avela 连接程序。')
       const key = edge ? null : await vault.get()

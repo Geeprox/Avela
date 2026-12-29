@@ -30,6 +30,7 @@ export function createTransfer({api,ui,context,ready,busy,receipt,save,progress,
     const {support='none',shownHint=false,answer}=options
     const study=options.study===true
     partner.open({task:{...task,voice},language,answer,study,
+      ...!study && {handoff:options.handoff,share:options.share},
       release(){if(study && trial===options && trial.stage==='answer')trial=null},
       async review(turns,signal,privateSession,elapsed) {
         if(!same())throw new Error()

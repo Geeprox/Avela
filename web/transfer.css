@@ -37,6 +37,52 @@ body:has(#sheet[open]:is([data-panel=partner],[data-panel=guestReview])) #studio
 .partner-controls .guest-review,.partner-controls .guest-end { color:var(--gold); margin-left:auto }
 #sheet .partner-feedback { font:20px/1.65 var(--serif); color:var(--ivory) }
 #sheet[data-panel=guestReview] blockquote { margin:20px 0; color:var(--gold); overflow-wrap:anywhere }
+/* The very same page stays on the table. Keep its scroll position and pins. */
+#sheet[data-panel=partner][open]:has(> #material) {
+  margin:auto; padding:clamp(18px,4vw,60px);
+  width:min(1220px,100%); max-width:100%; height:100dvh; max-height:none;
+  display:grid; grid-template-columns:minmax(0,.9fr) minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr); align-items:center; gap:clamp(26px,6vw,88px);
+  background:transparent; border:0; border-radius:0; box-shadow:none;
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+#sheet[data-panel=partner]:has(> #material)::backdrop {background:#08120f63;backdrop-filter:none}
+#sheet:has(> #material) .sheetBody {
+  min-width:0; max-height:100%; overflow:auto; border-radius:24px;
+  background:linear-gradient(140deg,#172824de,#0e1918f2); box-shadow:0 12px 70px #02120e44;
+  border:1px solid #fff0cd26; backdrop-filter:blur(15px)
+}
+#sheet > #material {width:100%; max-width:540px; max-height:98%; margin:0; min-width:0}
+#sheet #foldPaper {display:none}
+#sheet #paper button {color:inherit}
+#sheet:has(> #material) #visitorTurns[data-mode=none] {display:none}
+#sheet:has(> #material) #visitorTurns[data-mode=film] {min-height:4em;max-height:24dvh}
+#sheet[data-panel=partner]:has(> #material) .sheetBody {background:linear-gradient(140deg,#1b2c29c4,#091515c9)}
+#sheet[data-panel=partner]:has(> #material) #visitorTurns[data-mode=film] p {font-size:clamp(20px,2.4vw,32px);line-height:1.35}
+@media(orientation:portrait) and (max-width:760px) {
+  #sheet[data-panel=partner]:has(> #material) #visitorTurns[data-mode=film] {min-height:0;max-height:16dvh}
+}
+@media(max-height:480px) {
+  #sheet:has(> #material) #visitorTurns[data-mode=film] {min-height:0}
+}
+@media(max-width:760px) and (orientation:portrait) {
+  #sheet[data-panel=partner][open]:has(> #material) {
+    grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+    align-items:end; gap:14px; padding:max(18px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))
+  }
+  #sheet > #material {grid-row:1; transform:none; width:calc(100% - 6px)}
+  #sheet:has(> #material) .sheetBody {padding:12px 16px; max-height:52dvh; width:100%}
+  #sheet:has(> #material) .sheetHeader {margin:0}
+  #sheet:has(> #material) #visitorTurns {min-height:0; max-height:16dvh; margin-top:8px; padding-top:10px}
+  #sheet:has(> #material) .partner-controls {margin-top:4px}
+  #sheet:has(> #material) #visitorState:empty {min-height:10px}
+  #sheet:has(> #material) #visitorTurns p {font-size:18px;line-height:1.4;margin-bottom:6px}
+}
+@media(max-height:500px) and (orientation:landscape) {
+  #sheet[data-panel=partner][open]:has(> #material) {padding:10px 3vw;gap:18px}
+  #sheet:has(> #material) .sheetBody {padding:10px 16px}
+  #sheet:has(> #material) #visitorTurns {min-height:0; max-height:25dvh; margin-top:8px}
+}
 #sheet[data-panel=transfer] {
   width:min(488px,calc(100% - 24px));
   margin:auto;

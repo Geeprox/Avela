@@ -152,6 +152,40 @@ export function checkCounts(checks) {
   return counts
 }
 
+// The unit here is one original practice, even when it has several later
+// checks. Preserve every check in the journal. A clock gap proves no retention.
+export function practiceReturns(method,trials) {
+  const first={assisted:0,independent:0,notYet:0}
+  let unchecked=0,changed=0,earliest
+  const own=trials.filter(row=>row.method===method)
+  for(const trial of own) {
+    const at=Date.parse(trial.at)
+    const rows=trial.checks.filter(row=>checkOutcome(row) && ['voice','text','mixed'].includes(row.medium) &&
+      (['direct','repaired'].includes(row.exchange) || row.exchange==='missed' && row.status==='notYet') &&
+      row.gapMs>0 && Date.parse(row.at)-at===row.gapMs).sort((a,b)=>a.gapMs-b.gapMs)
+    if(!rows.length){unchecked++;continue}
+    const outcome=checkOutcome(rows[0])
+    if(rows.some(r=>r.gapMs===rows[0].gapMs && checkOutcome(r)!==outcome)) unchecked++
+    else first[outcome]++
+    if(rows.some(r=>r.gapMs>rows[0].gapMs && checkOutcome(r)!==outcome)) changed++
+    const independent=rows.find(r=>checkOutcome(r)==='independent')
+    if(independent && (!earliest || Date.parse(independent.at)<Date.parse(earliest))) earliest=independent.at
+  }
+  const result={method,first,unchecked,changed}
+  if(earliest) {
+    const totals={at:earliest,otherPractices:0,unknown:0}
+    for(const trial of trials) {
+      if(!(Date.parse(trial.at)<Date.parse(earliest))) continue
+      if(trial.method!==method){totals.otherPractices++;continue}
+      if(!validWindow(trial.windowMs) || !['voice','text'].includes(trial.medium)){totals.unknown++;continue}
+      const field=trial.medium+'Ms'
+      totals[field]=(totals[field]??0)+trial.windowMs
+    }
+    result.beforeIndependent=totals
+  }
+  return result
+}
+
 // These are conditions of a specific answer, not diagnoses. Missing is unknown.
 export function responseConditions(message) {
   const recording=playback(message?.recording)

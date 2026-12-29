@@ -41,11 +41,28 @@ function record(item) {
 }
 
 const operations = {
-  prioritize:['op','text','languages'],
+  prioritize:['op','text','languages','today'],
   adopt:['op','language','version','text'], localize:['op','id'],
   excludeLanguage:['op','id','language'], includeLanguage:['op','id','language'],
   add: ['op','item'], correct: ['op','id','text'],
   replace: ['op','id','item'], delete: ['op','id']
+}
+
+// The learner confirms a total for the selected languages. A call or an
+// observation from another classroom can never debit that total.
+function todayIn(zone) {
+  try {return new Intl.DateTimeFormat('sv-SE',{timeZone:zone}).format(new Date())}
+  catch {reject()}
+}
+
+function timeWindow(raw) {
+  checkFields(raw,['zone','day','minutes','spent'])
+  const {minutes,spent}=raw
+  const valid=value=>Number.isSafeInteger(value) && value>=0 && value<=1440
+  if (!valid(minutes) || spent!==undefined && !valid(spent)) reject()
+  const zone=field(raw.zone,100),day=field(raw.day,10)
+  if (day!==todayIn(zone)) reject(409,'已经换了一天，请重新确认时间。')
+  return {zone,day,minutes,...spent!==undefined && {spent}}
 }
 
 function validate(change) {
@@ -56,8 +73,9 @@ function validate(change) {
     if(!Array.isArray(change.languages) || change.languages.length>50)reject()
     const languages=change.languages.map(s=>field(s,100))
     const text=field(change.text,300,false)
-    if(new Set(languages).size!==languages.length || !!languages.length!==!!text)reject()
-    return {op,id:'priority',languages,text}
+    const today=change.today===undefined?undefined:timeWindow(change.today)
+    if(new Set(languages).size!==languages.length || !!languages.length!==!!(text || today))reject()
+    return {op,id:'priority',languages,text,today}
   }
   const id = op === 'add' || op==='adopt' ? randomUUID() : field(change.id,36)
   if (op==='adopt') {
@@ -124,6 +142,12 @@ export function createMemory(file) {
         singleton INTEGER PRIMARY KEY CHECK (singleton=1), languages TEXT NOT NULL,
         text TEXT NOT NULL, updatedAt TEXT NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS time_today (
+        singleton INTEGER PRIMARY KEY CHECK (singleton=1), zone TEXT NOT NULL,
+        day TEXT NOT NULL, minutes INTEGER NOT NULL, spent INTEGER, updatedAt TEXT NOT NULL
+      ) STRICT;
+      CREATE TRIGGER IF NOT EXISTS expire_time_window AFTER DELETE ON time_preference
+        BEGIN DELETE FROM time_today; END;
       CREATE TABLE IF NOT EXISTS memory (
         position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
         language TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
@@ -189,9 +213,16 @@ export function createMemory(file) {
 
   const memoryRevision = db.prepare('SELECT revision FROM state WHERE singleton=1')
   const time=db.prepare('SELECT languages,text,updatedAt FROM time_preference')
+  const windowOfDay=db.prepare('SELECT zone,day,minutes,spent FROM time_today WHERE updatedAt=?')
   function priority() {
     const row=time.get()
-    if(row)return {...row,languages:JSON.parse(row.languages)}
+    if (!row) return
+    const saved=windowOfDay.get(row.updatedAt)
+    if (saved && saved.day===todayIn(saved.zone)) {
+      const {day,minutes,spent}=saved
+      row.today={day,minutes,...spent!==null && {spent,remaining:Math.max(0,minutes-spent)}}
+    }
+    if (row.text || row.today) return {...row,languages:JSON.parse(row.languages)}
   }
   const advance = db.prepare('UPDATE state SET revision=revision+1 WHERE singleton=1 AND revision=?')
   const columns = ['id',...properties,'createdAt','updatedAt']
@@ -404,8 +435,15 @@ export function createMemory(file) {
         if(change.op==='prioritize') {
           if(batch.length!==1)reject()
           db.prepare('DELETE FROM time_preference').run()
-          if(change.text)db.prepare('INSERT INTO time_preference VALUES (1,?,?,?)')
-            .run(JSON.stringify(change.languages),change.text,new Date().toISOString())
+          if (change.text || change.today) {
+            const updatedAt=new Date().toISOString()
+            db.prepare('INSERT INTO time_preference VALUES (1,?,?,?)')
+              .run(JSON.stringify(change.languages),change.text,updatedAt)
+            if (change.today) {
+              const {zone,day,minutes,spent}=change.today
+              db.prepare('INSERT INTO time_today VALUES (1,?,?,?,?,?)').run(zone,day,minutes,spent??null,updatedAt)
+            }
+          }
           continue
         }
         const old = apply(change)
@@ -428,7 +466,7 @@ export function createMemory(file) {
     snapshot:()=>transaction('BEGIN',read), commit,
     timePreference(language) {
       const rule=priority()
-      if(rule?.languages.includes(language))return {text:rule.text,updatedAt:rule.updatedAt}
+      if(rule?.languages.includes(language))return {text:rule.text,updatedAt:rule.updatedAt,...rule.today && {today:rule.today}}
     },
     plan:language=>transaction('BEGIN',()=>readPlan(language)),
     history(language,options={}) {

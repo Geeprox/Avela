@@ -9,6 +9,7 @@ import {createProvider} from '../server/provider.mjs'
 const lesson='朋友说她上周参加了一场婚礼。我说 “Oh, nice.” 然后我不知道怎么接了。'
 const hypothesis='聊到婚礼时，你可能没听清对方说的细节。'
 const clarification='我听懂了，只是担心问得太私人。'
+const timing='我今天只有十五分钟，已经练了十二分钟日语。英语还想聊几句。'
 const projectGoal='我想在旅行时聊得更久，也能听懂别人的转折。'
 const proposal = {
   messageIndex:0,kind:'hypothesis',text:hypothesis,support:'unknown',evidence:'然后我不知道怎么接了。',
@@ -29,7 +30,9 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     payloads.push(payload)
     assert(url.endsWith('/responses'))
     const name = payload.text?.format?.name
-    const text = name === 'transfer_scene' ? JSON.stringify({
+    const timed=name==='teaching_reflection' && payload.input[0].content.includes(timing)
+    const text = timed ? JSON.stringify({proposals:[],arrangement:{text:'英语保持闲聊。',languages:['日语','英语'],
+      minutes:15,spent:12,evidence:timing,messageIndex:0}}) : name === 'transfer_scene' ? JSON.stringify({
       place:'雨停了，你和一位旅客在站台等车',partner:'刚结束徒步旅行的旅客',
       opening:'I finally made it to the lighthouse this morning.',
       skill:'顺着对方的话，问一个自然的问题。',hint:'可以问问从那里看到了什么。'
@@ -54,7 +57,7 @@ export async function secondVisit({browser,dir,root,record,lock}) {
       app = null
     }
   }
-  async function boot(width,height) {
+  async function boot(width,height,home=false) {
     await stop()
     app = await launch({vault,provider,memoryFile:file})
     context = await browser.newContext({reducedMotion:'reduce',viewport:{width,height}})
@@ -68,6 +71,7 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     assert.match(restored,/^[a-f0-9-]{36}$/)
     id??=restored
     assert.equal(restored,id)
+    if(home)return
     await act('scene')
     await act('free','#inside')
   }
@@ -89,9 +93,12 @@ export async function secondVisit({browser,dir,root,record,lock}) {
   try {
     await boot(1440,900)
     await act('journal')
-    const budget='这周只有十五分钟，日语准备旅行，英语偶尔聊两句。'
+    const budget='这周多练日语，英语偶尔聊两句。'
     await act('schedule')
-    await page.fill('#priorityLanguages','英语、日语')
+    await page.getByRole('button',{name:'日语',exact:true}).click()
+    await page.fill('#totalMinutes','15')
+    await page.fill('#spentMinutes','12')
+    assert.equal(await page.innerText('#availableTime'),'还剩 3 分钟')
     await page.fill('#timeBudget',budget)
     await act('saveSchedule')
     await done()
@@ -135,7 +142,8 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     assert(!(await page.innerText('#inside')).includes(hypothesis))
     await photo('memory')
     await act('schedule')
-    assert.equal(await page.inputValue('#priorityLanguages'),'英语、日语')
+    assert.deepEqual(await page.locator('#priorityLanguages [aria-pressed=true]').allTextContents(),['英语','日语'])
+    assert.equal(await page.innerText('#availableTime'),'还剩 3 分钟')
     assert.equal(await page.inputValue('#timeBudget'),budget)
     for(const width of [320,390]) {
       await page.setViewportSize({width,height:width===320?568:844})
@@ -283,6 +291,42 @@ export async function secondVisit({browser,dir,root,record,lock}) {
     await act('transfer')
     await page.locator('[data-act=prepareTransfer]').waitFor()
     await act('skipTransfer')
+    await boot(390,844,true)
+    await act('beginClass')
+    await page.uncheck('#reviewClass')
+    await page.fill('#firstWords',timing)
+    await act('meetText')
+    await page.locator('#utility [data-act=finish]').waitFor()
+    const reviewCalls=payloads.length
+    await act('finish','#utility')
+    await act('reflect')
+    await page.locator('#schedule').waitFor()
+    assert.equal(await page.innerText('#availableTime'),'还剩 3 分钟')
+    assert.deepEqual(await page.locator('#priorityLanguages [aria-pressed=true]').allTextContents(),['日语','英语'])
+    assert.equal(payloads.length,reviewCalls+1)
+    await act('discardSchedule')
+    await act('settings','header')
+    await act('journal','#inside')
+    await act('schedule')
+    assert.equal(await page.inputValue('#spentMinutes'),'')
+    await close()
+    await act('finish','#utility')
+    await act('reflect')
+    await page.locator('#schedule').waitFor()
+    await page.fill('#spentMinutes','11')
+    assert.equal(await page.innerText('#availableTime'),'还剩 4 分钟')
+    await page.fill('#moreLanguage','意大利语')
+    await page.press('#moreLanguage','Enter')
+    await page.getByRole('button',{name:'日语',exact:true}).click()
+    await act('saveSchedule')
+    await done()
+    await boot(390,844)
+    await act('journal')
+    await act('schedule')
+    assert.deepEqual(await page.locator('#priorityLanguages [aria-pressed=true]').allTextContents(),['英语','意大利语'])
+    assert.equal(await page.innerText('#availableTime'),'还剩 4 分钟')
+    await act('clearSchedule')
+    await done()
     assert.deepEqual(errors,[])
     assert.equal(fs.statSync(path.join(base,'learners',id,'teacher.sqlite')).mode & 0o777,0o600)
     assert(!fs.existsSync(file))

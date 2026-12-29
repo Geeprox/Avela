@@ -7,7 +7,11 @@ function sound({voice,speed}) {
 }
 export function voiceNote(value) {
   if(!value || !sound(value) || !validText(value.line,240) || !validText(value.speaker,32)) return
-  return {line:value.line.trim(),speaker:value.speaker.trim(),voice:value.voice,speed:value.speed}
+  const emphasis=value.emphasis
+  if(emphasis!==undefined && emphasis!=='' &&
+    (!validText(emphasis,48) || !value.line.includes(emphasis.trim())))return
+  return {line:value.line.trim(),speaker:value.speaker.trim(),voice:value.voice,speed:value.speed,
+    ...emphasis && {emphasis:emphasis.trim()}}
 }
 
 // Only a bounded delivery receipt can survive a lesson. No script or identity.
@@ -26,7 +30,7 @@ export function deliveredNote(value) {
 // One speculative take and one offered take. Preparation never starts playback.
 export function createListening({make,render,report,guard,player=audioPlayer}) {
   let current,reserve,cached,previous,revision=0
-  const matches=(a,b)=>a?.voice===b.voice && a.line===b.line
+  const matches=(a,b)=>a?.voice===b.voice && a.line===b.line && a.emphasis===b.emphasis
   const same=(a,b)=>a && JSON.stringify(a.note)===JSON.stringify(b)
   function receipt(t) {
     const state=t.plays?'ended':t.started?'partial':t.failed?'failed':'unplayed'
@@ -79,7 +83,7 @@ export function createListening({make,render,report,guard,player=audioPlayer}) {
       if(signal.aborted){track.dispose();return}
       t.audio=track
       track.setSpeed?.(t.note.speed)
-      cached={line:note.line,voice:note.voice,data}
+      cached={line:note.line,voice:note.voice,emphasis:note.emphasis,data}
       update(t)
     }).catch(()=>failed(t))
     return t

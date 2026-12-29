@@ -17,8 +17,21 @@
   background:linear-gradient(90deg,#101f1efa 4%,#13201de0 45%,#10201d42), url(scenes/train.webp) 47% 54% / cover;
   border-block:1px solid #eacfa529;
 }
-#sheet #timeBudget { min-height: 7.5em; margin:10px 0 18px; }
-#sheet #priorityLanguages { width:100%; margin:10px 0 22px; }
+#sheet #timeBudget { min-height:5.2em; margin:10px 0 12px; font-size:16px; }
+#sheet #priorityLanguages { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 24px; }
+#sheet #priorityLanguages :is(button,input) {
+  font:inherit; font-size:15px; color:var(--paper); padding:9px 14px; max-width:100%; min-height:42px;
+  background:#fff1; border-radius:22px; overflow-wrap:anywhere; border:1px solid transparent; margin:0;
+}
+#sheet #priorityLanguages [aria-pressed=true] { color:#ffde9d; background:#f7d4961c; border-color:#ecca808a }
+#sheet #moreLanguage { width:96px; font-size:16px; }
+#sheet #moreLanguage::placeholder { color:#d6ded6; opacity:1 }
+#sheet .time-line { display:flex; justify-content:space-between; border-top:1px solid var(--edge); padding-top:19px; font-size:14px }
+#sheet .time-line output { color:var(--gold) }
+#sheet .time-fields { display:flex; gap:12px; margin:12px 0 22px }
+#sheet .time-fields label { display:flex; flex:1; align-items:center; gap:8px; color:#d3d9d1; font-size:14px; white-space:nowrap }
+#sheet .time-fields input { flex:1; margin:0; font-size:17px; min-width:0; width:0; padding:10px; text-align:center; font-variant-numeric:tabular-nums }
+#sheet .time-quote { font-family:serif; color:var(--gold); border-left:2px solid currentColor; padding-left:13px; overflow-wrap:anywhere }
 #sheet .journal-lead small { display:block; color:#f1eadcd9; line-height:1.6; max-width:230px; font-size:13px }
 #sheet .private-option { display:flex; align-items:center; flex-direction:row-reverse; justify-content:space-between; font-size:15px; cursor:pointer; gap:12px; padding:16px 0 8px }
 #sheet .private-option small { display:block; font-size:12px; color:#c5d1c9; margin-top:4px; line-height:1.55 }

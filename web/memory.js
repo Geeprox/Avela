@@ -1,3 +1,4 @@
+import {scheduleEditor,localDay} from './schedule.js'
 import {ico} from './icons.js'
 
 const kinds = {
@@ -9,7 +10,7 @@ const sources = {text:'文字原句', voice:'语音转写，可能有误', manua
 const date = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'short',day:'numeric'})
 const $ = id => document.getElementById(id)
 
-export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separate,rerender,ready,busy,receipt,saved,changed}) {
+export function createJournal({api,ui,nas,choices=[],prefix='avela.',lesson,language,separate,rerender,ready,busy,receipt,saved,changed}) {
   const {sheet,button,esc,notice} = ui
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(prefix+'memory') : null
   let snapshot = null, paused = false, automatic = false, saving = false
@@ -168,18 +169,18 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
       '<p class="sub">只分享上面这段话。每门语言的表现单独记录。可在教师记忆里收回。</p>'+
       button('approveMethod','允许参考','primary','check')+button('plan','返回'))
   }
-  function schedule() {
-    if(!open() || paused || busy() || !snapshot)return
-    const p=snapshot.priority
-    show('时间安排',
-      '<label for="timeBudget">最近想怎么学？</label>'+
-      '<textarea id="timeBudget" maxlength="300" placeholder="每天有十五分钟。下个月去日本，想多练日语，英语偶尔聊聊就好。" dir="auto">'+esc(p?.text || '')+'</textarea>'+
-      '<label for="priorityLanguages">适用语言，用顿号分隔</label>'+
-      '<input id="priorityLanguages" type="text" dir="auto" autocomplete="off" placeholder="如英语、日语" value="'+
-      esc(p?.languages.join('、')||language())+'">'+
-      button('saveSchedule','保存','primary','check')+(p?button('clearSchedule','移除安排','journal-link'):'')+
-      button('journal','返回','journal-link'))
-    $('timeBudget').focus({preventScroll:true})
+  let editorTime
+  function schedule(draft) {
+    if (!open() || paused || busy() || !snapshot) return
+    editorTime=scheduleEditor({show,button,esc,commit,revision:revision(),language:language(),choices,
+      priority:snapshot.priority,draft})
+  }
+  function discardSchedule() {
+    if (!review?.arrangement) return ui.close()
+    delete review.arrangement
+    if (review.proposals.length) return suggestions()
+    invalidate()
+    ui.close()
   }
   function editor(id) {
     const item = snapshot.items.find(x=>x.id===id)
@@ -216,19 +217,20 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
     if (!review) return journal()
     if (review.abort) return show('整理这次对话','<p class="considering">正在整理…</p><p class="sub">开始新对话会停止整理。</p>'+button('discardReview','停止整理'))
     if (review.error) return show('这次整理没有完成','<p>'+esc(review.error)+'</p>'+button('reflect','重试','primary')+button('close','返回课堂'))
+    if (review.arrangement && !review.proposals.length) return schedule(review.arrangement)
     if (!review.proposals.length) return show('这次可以先不记','<p>还没有新记录。</p>'+button('addMemory','告诉 Elena','primary')+button('close','返回课堂'))
     const body = review.proposals.map(({item,replaceId},i)=>{
       const prior = replaceId && snapshot.items.find(x=>x.id===replaceId)
       return '<label class="candidate"><input type="checkbox" name="proposal" value="'+i+'"><span>'+
         (prior?'<small class="prior">替换原记录 · '+esc(prior.text)+'</small>':'')+card(item)+'</span></label>'
     }).join('')
-    show('值得记住的事','<p>点选要留下的记录。</p>'+body+
+    show('值得记住的事',(review.arrangement?button('reviewTime','确认时间安排','row','clock'):'')+body+
       button('acceptReview','记住选中的内容','primary','check')+button('discardReview','这次不保存'))
   }
   async function reflect(background=false) {
     if (!canReview()) return journal()
     if (review && !review.error) return suggestions()
-    const request = {abort:new AbortController(), revision:snapshot.revision}
+    const request = {abort:new AbortController(), revision:snapshot.revision, day:localDay()}
     reviewed = true
     review = request
     if (!background) suggestions()
@@ -237,7 +239,8 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
       const data = await api('reflect',{...lesson(),manual:!background,memoryRevision:request.revision},request.abort.signal)
       if (review !== request) return
       if (data.usage) receipt({title:'整理记忆',usage:data.usage})
-      review = {proposals:data.proposals,revision:request.revision}
+      review = {proposals:data.proposals,revision:request.revision,
+        ...data.arrangement && {arrangement:{...data.arrangement,day:request.day}}}
     } catch (error) {
       if (review !== request) return
       if (error.status===409) return reload()
@@ -278,18 +281,22 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
     },
     confirmSkipMethod:id=>commit([{op:'excludeLanguage',language:language(),id}],revision()),
     restoreMethod:id=>commit([{op:'includeLanguage',language:language(),id}],revision()),
-    schedule,
-    saveSchedule(){
-      if(!open() || !$('priorityLanguages'))return
-      const text=$('timeBudget').value.trim()
-      const languages=[...new Set($('priorityLanguages').value.split(/[、,，;；\n]/u).map(s=>s.trim()).filter(Boolean))]
-      if(!text || !languages.length) {
-        $('journalError').textContent=text?'请写下适用的语言。':'请写下你的安排。'
-        return $(text?'priorityLanguages':'timeBudget').focus()
+    schedule:()=>schedule(),
+    recapTime(){if (!busy() && !paused && snapshot && $('sheet').dataset.panel==='recap') {
+      journal()
+      schedule()
+    }},
+    reviewTime(){if(review?.arrangement && review.revision===revision())schedule(review.arrangement)},
+    discardSchedule,
+    async saveSchedule(){
+      if (!open()) return
+      const other=review?.arrangement && review.proposals?.length ? review : null
+      if (await editorTime?.save(false) && open() && other && other.revision+1===revision()) {
+        review={proposals:other.proposals,revision:revision()}
+        suggestions()
       }
-      return commit([{op:'prioritize',text,languages}],revision())
     },
-    clearSchedule(){if(open() && $('priorityLanguages'))return commit([{op:'prioritize',text:'',languages:[]}],revision())},
+    clearSchedule(){if(open())return editorTime?.save(true)},
     addMemory:()=>editor(), editMemory:editor, forgetMemory:remove,
     confirmForget:id=>commit([{op:'delete',id}],snapshot.revision),
     storeMemory(id) {
@@ -325,6 +332,10 @@ export function createJournal({api,ui,nas,prefix='avela.',lesson,language,separa
   return {
     saveObservation:(item,revision)=>commit([{op:'add',item}],revision),
     actions,reload,reset,invalidate,revision,option,reviewLink,borrowMethod,
+    dayKey:()=>snapshot?.priority?.today?.day===localDay() && snapshot.priority.languages.includes(language()) ?
+      snapshot.priority.today.day:undefined,
+    timeLink:()=>snapshot?.priority?.today?.day===localDay() && snapshot.priority.languages.includes(language()) ?
+      button('recapTime','更新用时','','clock'):'',
     label:()=>paused?'本次不记':applicable().length?'记忆 · '+applicable().length:'教师记忆',
     onRecap() { if (automatic && lesson().intent!=='free' && !review && !reviewed && canReview()) reflect(!!$('courseStatus')) }
   }
