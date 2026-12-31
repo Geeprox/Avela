@@ -231,6 +231,11 @@ export async function launch({port = 0, edge, hosted, vault, memoryFile = ':memo
       const planning = ['/api/plan','/api/plan/study','/api/plan/read','/api/plan/history','/api/plan/save','/api/plan/forget','/api/plan/correct','/api/plan/retract','/api/plan/cancel'].includes(route)
       const language = body.language===undefined ? '英语' : body.language
       const {version,brief,automatic}=body
+      async function currentDraft(plan,expected,sourceRevision) {
+        if(!person || !plan?.automatic || !plan.plan || plan.version!==expected || !Number.isSafeInteger(sourceRevision))return false
+        await memories.current(sourceRevision)
+        return true
+      }
       if (route==='/api/lesson/recall') {
         if (!person || !useMemory || body.intent!=='learn') return fail(403,'本次不查询个人学习记录。')
         const query=body.query
@@ -252,6 +257,10 @@ export async function launch({port = 0, edge, hosted, vault, memoryFile = ':memo
         try {
           const previous=await memories.plan(language)
           review=reviews.scope(person.id,previous.language)
+          if(route==='/api/plan/read' && body.checkPreparation===true) {
+            if(!useMemory)return fail(403,'本次不使用备课。')
+            return json(res,200,{current:await currentDraft(previous,version,revision)})
+          }
           if (route==='/api/plan/read' && operation===undefined)
             return json(res,200,{...previous,review:review.status(previous.version)})
           if (route==='/api/plan/cancel') {
@@ -345,6 +354,10 @@ export async function launch({port = 0, edge, hosted, vault, memoryFile = ':memo
       if (!edge && !key) return fail(401,'请先在设置里连接 OpenAI。')
       try {
         const invoke = provider[route.slice('/api/'.length)]
+        if(route==='/api/visual' && body.preparationVersion!==undefined &&
+            (!person || limits.privateSession || body.intent!=='learn' ||
+             !await currentDraft(await memories.plan(language),body.preparationVersion,body.preparationRevision)))
+          return fail(409,'本次备课已失效。')
         const context = useMemory ? recall((await memories.current(revision)).items,body) : []
         let prior,check
         if (followUp) {

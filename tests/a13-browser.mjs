@@ -20,7 +20,7 @@ export async function switchToVoice({page,provider,requests}) {
   const start=requests.length
   try {
     await page.goto(app.url)
-    await act('beginClass')
+    await act('learners')
     await act('newLearner')
     await page.fill('#loginName','Finch')
     await act('enterLearner')

@@ -153,6 +153,7 @@
   #studio #resume {max-width:110px}
   #studio #statusbar:has(#resume:not([hidden])) #status {display:none}
   #studio.arrival nav {right:calc(var(--side) + 51px);padding:0}
+  #studio.arrival:has(#openBook[hidden]) nav {right:var(--side)}
   #studio.arrival nav button {width:auto;min-height:44px;gap:6px;padding:0 14px;font-size:13px}
   #studio.arrival nav span {display:inline}
   #studio.arrival #openBook {top:var(--tools-top);width:44px;min-height:44px;right:var(--side);bottom:auto}

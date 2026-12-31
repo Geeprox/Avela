@@ -212,11 +212,18 @@ test('T7/T8 同一学习目标，分别重开两个档案再备课，更正与�
   const {createProvider}=await import('../server/provider.mjs')
   const ws=workspace('Reopen two learners and verify the evidence used to prepare a new class')
   const language='英语',goal='旅途中能和陌生人多聊一会'
-  const opts={language,goal,intent:'learn',warmup:true,memoryRevision:0}
-  const sent=[]
+  const opts={language,intent:'learn',warmup:true,memoryRevision:0}
+  const sent=[],lessons=[]
   const teacher=createProvider({fetchImpl:async (url,init)=>{
-    sent.push(JSON.parse(JSON.parse(init.body).input[0].content))
-    const text=JSON.stringify({title:'',place:'',situation:'',role:''})
+    const body=JSON.parse(init.body)
+    const input=body.input[0].content
+    let text='I went back the long way.'
+    if(body.text?.format?.name==='avela_scenario') {
+      const prep=JSON.parse(input)
+      sent.push(prep)
+      const suggestion=prep.correction?'尊重本人更正':prep.observations[0]?.support==='prompted'?'可以少给一点提示':'可以谈谈另一件事'
+      text=JSON.stringify({title:'',place:'',situation:'',role:'',ideas:[suggestion]})
+    } else lessons.push(JSON.parse(input.slice(input.indexOf('{'))))
     return Response.json({output:[{type:'message',role:'assistant',content:[{type:'output_text',text}]}]})
   }})
   const open=(name,run)=>{
@@ -228,20 +235,34 @@ test('T7/T8 同一学习目标，分别重开两个档案再备课，更正与�
   }
   const prepare=(name,version=1)=>teacher.scenario({...opts,version},'fixture',null,[],
     open(name,db=>lessonRecord(db,language,opts)))
+  const speak=async(name,{ideas},preparationVersion=1)=>{
+    const input={language,intent:'learn',canGuide:true,preparationVersion,memoryRevision:0,ideas,
+      messages:[{role:'assistant',text:'I finally made it home.'},{role:'user',text:'Nice.'}]}
+    await teach({path:'/api/chat',input,signal:new AbortController().signal,
+      vault:{get:async()=>'fixture'},provider:teacher,exchange:async phase=>phase==='prepare'?
+        {prior:open(name,db=>lessonRecord(db,language,input)),context:[]}: {}})
+    return lessons.at(-1).ideas
+  }
   try {
+    const drafts={}
     for(const name of ['A','B']) {
       const assisted=name==='A'
       const profile=[{basis:'observed',skill:'接话',finding:'问起回程安排',evidence:'How did you get back?',
         support:assisted?'prompted':'independent',provenance:{id:'reply',at:'2026-01-01',source:'text',...assisted && {afterHint:true}}}]
       open(name,db=>db.writePlan({language,revision:0,version:0,automatic:true,brief:goal,plan:{profile}}))
-      await prepare(name)
+      drafts[name]=await prepare(name)
+      assert.equal(sent.at(-1).goal,goal)
+      assert.deepEqual(await speak(name,drafts[name]),drafts[name].ideas)
     }
+    assert.notDeepEqual(drafts.A.ideas,drafts.B.ideas)
     assert(sent[0].observations[0].provenance.afterHint)
     assert.equal(sent[1].observations[0].support,'independent')
     const correction='我那时只是在照着便签念'
     const changed=open('A',db=>db.reviseEvidence({language,id:'reply',correction,revision:0,version:1}))
     await assert.rejects(prepare('A'),{status:409})
-    await prepare('A',changed.version)
+    assert.equal(await speak('A',drafts.A),undefined)
+    const corrected=await prepare('A',changed.version)
+    assert.deepEqual(await speak('A',corrected,changed.version),['尊重本人更正'])
     assert.equal(sent.at(-1).correction.finding,correction)
     assert(!JSON.stringify(sent.at(-1)).includes('afterHint'))
     await prepare('B')
@@ -249,6 +270,8 @@ test('T7/T8 同一学习目标，分别重开两个档案再备课，更正与�
     const removed=open('A',db=>db.reviseEvidence({language,revision:0,version:changed.version,
       id:changed.plan.profile[0].provenance.id}))
     await assert.rejects(prepare('A',removed.version),{status:409})
+    assert.equal(await speak('A',corrected,changed.version),undefined)
+    assert.deepEqual(await speak('B',drafts.B),drafts.B.ideas)
     assert.equal(sent.length,4)
     assert(!JSON.stringify(open('A',db=>lessonRecord(db,language,opts))).includes(correction))
     // Different names and channels. A more recent, same-named memory is unrelated.

@@ -38,7 +38,7 @@ export async function historyClassroom(browser,root) {
   }
   try {
     await student.goto(app.url)
-    await act('beginClass',student)
+    await act('learners',student)
     await act('newLearner')
     await student.fill('#loginName','Lin')
     await act('enterLearner')

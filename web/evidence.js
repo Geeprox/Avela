@@ -33,6 +33,16 @@ const claim=new RegExp(
   "\\bi (?:can(?:not|[’']t)?|speak|know|am able to|am fluent in)\\b[^.?!\\n]{0,100}\\b(?:"+names+")\\b",'i')
 export const normalize=text=>text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
 const words=new Intl.Segmenter('und',{granularity:'word'})
+export function containsPhrase(text,phrase) {
+  if(!phrase || !text.includes(phrase))return false
+  const segments=words.segment(text)
+  for(const {index} of segments) {
+    const end=index+phrase.length
+    if(text.startsWith(phrase,index) && (end===text.length || segments.containing(end)?.index===end))return true
+  }
+  return false
+}
+
 const minInferredSentenceWords=3
 const sentenceBreak=/([。!?؟:\r\n]+|(?<!\.)\.(?!\.)|(?<=\p{Script=Han}),(?=\s*\p{Script=Latin})|(?<=\p{Script=Latin}),(?=\s*\p{Script=Han}))/u
 

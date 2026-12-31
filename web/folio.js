@@ -9,7 +9,7 @@ export function createFolio({read,history,change}) {
   desk.addEventListener('load',()=>work.classList.add('painted'))
   desk.src='scenes/desk.webp'
 
-  let index=0,scrollTop=0,anchor=null,pages=[],dimensions='',single=false
+  let index=0,scrollTop=0,anchor=null,pages=[],dimensions='',single=false,allowed=false
   let archive,frame=0
   const cache=new Map()
   function page(paper,entry) {
@@ -22,7 +22,7 @@ export function createFolio({read,history,change}) {
 
   // Measure with the real typography, gutters and footer in this book. The
   // probe is detached after each layout and never exposed to screen readers.
-  function layOut({items,heading,why,notes}) {
+  function layOut({items,notes}) {
     const size=getComputedStyle(book).width+'x'+getComputedStyle(book).height+':'+getComputedStyle(papers[1].querySelector('p')).font
     if(dimensions!==size) {cache.clear();dimensions=size}
     single=getComputedStyle(papers[0]).display==='none'
@@ -72,8 +72,7 @@ export function createFolio({read,history,change}) {
         }
         latest=undefined
       } else if(!saved.length) {
-        latest='opening'
-        bind(split({id:latest,title:'Avela',text:[heading,why].filter(Boolean).join('\n\n')}),true)
+        bind(split({id:'archive',title:'学习记录',text:archive.done?'暂时没有可读的记录。':'正在读取记录…'}),true)
       }
       pages=result
       const target=anchor || (latest && {id:latest,offset:0})
@@ -152,9 +151,16 @@ export function createFolio({read,history,change}) {
       refresh()
     } finally {current.busy=false}
   }
-  function refresh() {
+  function refresh(hasDialogue=false) {
+    if(work.hidden && allowed && hasDialogue) {
+      opener.hidden=false
+      return
+    }
+    const state=allowed && read()
+    const available=state && (state.items.length || state.scope || state.notes.some(note=>note.text))
+    if(!available) close()
+    opener.hidden=!available || !work.hidden
     if(work.hidden)return
-    const state=read()
     const key=JSON.stringify(state.scope)
     if(archive?.key!==key) {
       resetArchive()
@@ -243,10 +249,9 @@ export function createFolio({read,history,change}) {
     close,refresh,
     open:()=>!work.hidden,
     showingEarlier:()=>!work.hidden && index<pages.length-1,
-    update(allowed) {
-      if (!allowed) close()
-      opener.hidden=!allowed || !work.hidden
-      refresh()
+    update(enabled,hasDialogue) {
+      allowed=enabled
+      refresh(hasDialogue)
     }
   }
 }

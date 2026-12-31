@@ -54,7 +54,7 @@ async function exercise({page,provider},problem) {
   let pending
   try {
     await page.goto(app.url)
-    await act('beginClass')
+    await act('learners')
     await act('newLearner')
     await page.fill('#loginName','Avery')
     await act('enterLearner')

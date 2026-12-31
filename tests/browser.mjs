@@ -1,5 +1,6 @@
 import {keepVisual,emptyPreparation} from './visual-fixture.mjs'
 import {sameTable} from './a44-browser.mjs'
+import {quietClass} from './a49-browser.mjs'
 import {independentConversation} from './a35-browser.mjs'
 import {asLearner,profiles} from './profiles.mjs'
 import {offlineSamples} from './samples.mjs'
@@ -49,7 +50,9 @@ const turnOnly=process.argv.includes('--turn-only')
 const mobileOnly=process.argv.includes('--mobile-only')
 const studioOnly=mobileOnly || process.argv.includes('--studio-only')
 const guestOnly=process.argv.includes('--partner-only')
-const arrivalOnly=guestOnly || studioOnly || turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly || process.argv.includes('--arrival-only')
+const quietOnly=process.argv.includes('--quiet-only')
+const welcomeOnly=process.argv.includes('--welcome-only')
+const arrivalOnly=welcomeOnly || quietOnly || guestOnly || studioOnly || turnOnly || marginOnly || recoveryOnly || transitionOnly || listeningOnly || process.argv.includes('--arrival-only')
 const data = {root,tool:'Playwright Chromium '+platform,purpose:'Classroom arrival, continuity, consent, correction and WebRTC',
   reproduce:'node tests/browser.mjs '+process.argv.slice(2).join(' '),created:new Date().toISOString(),status:'running',
   retain:'manifest only; release screenshots in docs',artifacts:'ephemeral Chromium profile, synthetic teacher-fixture.sqlite removed after server close'}
@@ -268,6 +271,12 @@ try {
     const act = (a,scope='')=>page.locator(scope+' [data-act="'+a+'"]:visible').first().click()
     const close = ()=>page.keyboard.press('Escape')
     async function meet() {
+      if(welcomeOnly) {
+        data.arrivalFixture=await arrivalClassroom({page,peer,provider})
+        return
+      }
+      if(quietOnly || !arrivalOnly)data.quiet=await quietClass({page,provider,requests})
+      if(quietOnly)return
       if(guestOnly || !arrivalOnly) data.partner=await independentConversation({page,peer,provider,requests})
       if(guestOnly || !arrivalOnly)data.table=await sameTable({page,peer,provider,requests})
       if(guestOnly) return
@@ -292,7 +301,7 @@ try {
       if (listeningOnly) return
       await sceneContinuity({page,provider,requests})
       data.context='Class and disclosure preferences retained across role play, voice and text. New class isolated.'
-      data.arrivalFixture=await arrivalClassroom({page,provider})
+      data.arrivalFixture=await arrivalClassroom({page,peer,provider})
       data.arrival='First class, no empty save, opt out, text goal then voice, two reviews after reset.'
     }
     if (arrivalOnly) return meet()
@@ -469,7 +478,9 @@ try {
   }
   assert.deepEqual(errors,[])
   data.status = 'passed'
-  data.checks = studioOnly ? 'Dynamic materials, captions, selection, image failure and handoff' : turnOnly ? 'Live reply across pauses, overlapping speech, view changes and hidden captions' : marginOnly ? 'optional teacher hint, draft, disclosure and reply' : recoveryOnly ? 'review recovery, retry, permission and cancellation' : transitionOnly ? 'writing to listening, permission, recovery and disclosure' : listeningOnly ? 'listening conditions through next lesson' : arrivalOnly ? 'Live reply, optional hint, review recovery, voice invitation, listening, context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, writing to listening and back, Live reply, optional hint, notes, receipt, restart'
+  if(welcomeOnly)data.checks='Return, text and Live, two learner sessions, withdrawn material and delayed suggestions'
+  else if(quietOnly)data.checks='Teacher opening, short reply and Live handoff'
+  else data.checks = studioOnly ? 'Dynamic materials, captions, selection, image failure and handoff' : turnOnly ? 'Live reply across pauses, overlapping speech, view changes and hidden captions' : marginOnly ? 'optional teacher hint, draft, disclosure and reply' : recoveryOnly ? 'review recovery, retry, permission and cancellation' : transitionOnly ? 'writing to listening, permission, recovery and disclosure' : listeningOnly ? 'listening conditions through next lesson' : arrivalOnly ? 'Live reply, optional hint, review recovery, voice invitation, listening, context and arrival' : visualOnly ? 'coast animation, pause, restore, portrait and narrow' : !page ? 'return and transfer' : '6 layouts, audio sample, mock settings, two local WebRTC peers, fake mic, RTP, Live event fixture, mute, release, writing to listening and back, Live reply, optional hint, notes, receipt, restart'
   }
 } catch (err) {
   data.status = 'failed'

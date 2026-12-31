@@ -18,7 +18,7 @@ export async function film(browser,filename) {
   try {
     await page.clock.install()
     await page.goto(school.url)
-    await page.locator('[data-act=beginClass]:visible').first().click()
+    await page.locator('[data-act=learners]:visible').first().click()
     await page.click('[data-act=newLearner]')
     await page.fill('#loginName','Lin')
     await page.click('[data-act=enterLearner]')

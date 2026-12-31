@@ -63,10 +63,11 @@ export function createJournal({api,ui,nas,choices=[],prefix='avela.',lesson,lang
       snapshot = null
       invalidate()
     }
-    changed?.()
+    const progress=changed?.()
     $('studio').dataset.memory = snapshot ? 'ready' : 'unavailable'
     rerender()
     if (open()) journal()
+    return progress
   }
   if (channel) channel.onmessage = e => {
     if (e.data !== snapshot?.revision) reload()
@@ -107,15 +108,9 @@ export function createJournal({api,ui,nas,choices=[],prefix='avela.',lesson,lang
 
   function option() {
     if (!snapshot) return '<p class="sub">教师记忆暂不可用，这次先从头聊。</p>'
-    if (!paused && lesson().memoryRevision===null)
-      return '<label class="private-option"><input type="checkbox" role="switch" id="privateLesson" checked disabled><span>本次不记<small>本次不读写学习记录。</small></span></label>'
-    const n = applicable().length
-    return '<label class="private-option"><input type="checkbox" role="switch" id="privateLesson" '+(paused?'checked':'')+
-      '><span>本次不记<small id="privacyHint">'+privacyHint(n)+'</small></span></label>'
-  }
-  function privacyHint(n) {
-    if (paused) return '不读历史，不更新计划。'
-    return n ? '已记住 '+n+' 条。开启后从头聊。' : '暂停读写学习记录。'
+    const locked=!paused && lesson().memoryRevision===null
+    return '<label class="private-option"><input type="checkbox" role="switch" id="privateLesson" '+
+      (locked?'checked disabled':paused?'checked':'')+'>本次不使用或保存学习记录</label>'
   }
 
   function card(x) {
@@ -322,7 +317,6 @@ export function createJournal({api,ui,nas,choices=[],prefix='avela.',lesson,lang
     if (e.target.id==='privateLesson') {
       setPaused(e.target.checked)
       if (open()) journal()
-      else if ($('privacyHint')) $('privacyHint').textContent = privacyHint(applicable().length)
     }
     if (e.target.id==='autoReflect') {
       automatic = e.target.checked

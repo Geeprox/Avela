@@ -16,6 +16,11 @@ export async function seascape(browser,school,root) {
     await page.selectOption('#artwork',name)
     await page.keyboard.press('Escape')
   }
+  const saveNote=async text=>{
+    await page.fill('#memo',text)
+    await page.click('[data-act=saveMemo]')
+    await page.waitForFunction(()=>document.querySelector('#memo')?.value==='')
+  }
   await page.addInitScript(()=>{
     window.framesDrawn=[]
     const paint=CanvasRenderingContext2D.prototype.clearRect
@@ -57,6 +62,18 @@ export async function seascape(browser,school,root) {
     }
     await page.emulateMedia({reducedMotion:'reduce'})
     await paused()
+    assert(await page.locator('#openBook').isHidden())
+    await page.getByRole('button',{name:'和 Elena 见面'}).click()
+    await page.fill('#loginName','Book-reader')
+    await page.locator('#loginName').press('Enter')
+    await page.getByLabel('学习者 · Book-reader').waitFor()
+    await page.locator('#sheet[data-panel=settings]').getByRole('button',{name:'检查连接'}).waitFor()
+    assert(!await page.evaluate(()=>window.openedMic))
+    assert(await page.locator('#openBook').isHidden())
+    const first='第一笔 · Keep the table.'
+    await page.click('[data-act=notes]')
+    await saveNote(first)
+    await page.keyboard.press('Escape')
     for(const [width,height] of [[320,568],[390,844],[800,600],[1024,768],[1280,720],[1680,1050],[1440,900]]) {
       await page.setViewportSize({width,height})
       await page.click('#openBook')
@@ -75,7 +92,7 @@ export async function seascape(browser,school,root) {
     await page.locator('#worktop').waitFor()
     assert(await page.locator('#openBook').isHidden())
     await paused()
-    assert((await page.locator('#folio').innerText()).includes('很高兴认识你'))
+    assert((await page.locator('#folio').innerText()).includes(first))
     await page.waitForTimeout(280)
     await shot('desk')
     await page.keyboard.press('Escape')
@@ -111,23 +128,18 @@ export async function seascape(browser,school,root) {
     await page.reload()
     await page.click('#openBook')
     assert(!await page.locator('#worktop.painted').count())
-    assert((await page.locator('.paper p').last().innerText()).includes('很高兴认识你'))
+    assert.equal(await page.locator('.paper p').last().innerText(),first)
     assert.notEqual(await page.locator('#folio').evaluate(el=>getComputedStyle(el).backgroundImage),'none')
     await page.click('#putAway')
-    await asLearner(page,'Book-reader')
     await page.emulateMedia({reducedMotion:'reduce'})
     await page.unroute('**/scenes/desk.webp')
     await settings()
     assert.equal(await page.locator('#sheet details,#sheet summary').count(),0)
     await page.click('[data-act=notes]')
-    const first='第一笔 · Keep the table.'
     const last='最后一笔 · Could we order later?'
     const middle=('主菜还要等，先上什么？ How about the starters? 👩🏽‍🍳\n').repeat(32)
-    for(const text of [first,middle,last]) {
-      await page.fill('#memo',text)
-      await page.click('[data-act=saveMemo]')
-      await page.waitForFunction(()=>document.querySelector('#memo')?.value==='')
-    }
+    await saveNote(middle)
+    await saveNote(last)
     await page.keyboard.press('Escape')
     await page.reload()
     await page.getByLabel('学习者 · Book-reader').waitFor()
@@ -156,9 +168,20 @@ export async function seascape(browser,school,root) {
     assert(await page.locator('#folio .leaf').evaluate(el=>el.getAnimations().length>0))
     await page.keyboard.press('Escape')
     await asLearner(page,'Other-reader')
+    assert(await page.locator('#openBook').isHidden())
+    await settings()
+    await page.click('[data-act=notes]')
+    await saveNote('另一人的笔记')
+    await page.keyboard.press('Escape')
     await page.click('#openBook')
+    assert((await page.innerText('#folio')).includes('另一人的笔记'))
     assert(!(await page.innerText('#folio')).includes('最后一笔'))
     await page.click('#putAway')
+    await settings()
+    await page.click('[data-act=notes]')
+    await page.click('[data-act=erase]')
+    await page.keyboard.press('Escape')
+    assert(await page.locator('#openBook').isHidden())
     assert(!await page.evaluate(()=>window.openedMic))
     assert.deepEqual(errors,[])
     return stats

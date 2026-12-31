@@ -392,19 +392,22 @@ export class Thread {
 
   reply({text,offer,keepExchange,guidance,space},language) {
     const previous=this.entries.length>this.start && this.entries.at(-1)
+    const answering=previous?.role==='user' && previous.language===language && previous.rolePlay===this.rolePlay
+    const opening=!previous || this.startingRolePlay
     // No invented teacher turn. The learner may continue, change topic or leave.
     if (space && text===undefined) {
-      if (previous?.role!=='user' || previous.language!==language || previous.rolePlay!==this.rolePlay ||
-          !lessonLine(space.hint,64)) return
+      if (!answering || !lessonLine(space.hint,64)) return
       this.#leftSpace.add(previous)
       this.#space=true
       this.#spokenHint=space.hint ? {hint:space.hint.trim(),language} : undefined
-    } else this.write('assistant',text,language,offer)
+    } else {
+      if (typeof text!=='string' || !text.trim()) return
+      this.write('assistant',text,language,offer)
+    }
     if (guidance && lessonLine(guidance.direction) && typeof guidance.keep==='boolean' &&
-        previous?.role==='user' && previous.language===language && previous.rolePlay===this.rolePlay)
+        (answering || opening && !guidance.keep))
       this.#working={language,direction:guidance.direction.trim(),entry:guidance.keep?previous:undefined}
-    if (keepExchange===true && previous?.role==='user' && previous.language===language &&
-        previous.rolePlay===this.rolePlay) this.#kept.add(this.entries.at(-1))
+    if (keepExchange===true && answering) this.#kept.add(this.entries.at(-1))
   }
 
   // Earlier utterances remain visible but cannot re-enter subsequent requests.

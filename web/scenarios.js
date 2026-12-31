@@ -1,7 +1,9 @@
+import {teachingIdeas} from './desk.js'
+
 const $=id=>document.getElementById(id)
 export function createScenes({prefs,ui,api,lesson,ready,busy,apply,receipt,resetDesk}) {
   const {button,esc,sheet}=ui
-  let request,selected,suggested,source,draft
+  let request,selected,suggested,source,draft,preparationVersion
   let painting,picture,failed=false,reserve,view='',predictions=0
   $('sheet').addEventListener('close',()=>{if(!open()) stop()})
   function discard() {
@@ -110,6 +112,7 @@ export function createScenes({prefs,ui,api,lesson,ready,busy,apply,receipt,reset
     predictions=0
     selected=null
     source=undefined
+    preparationVersion=undefined
   }
   function stage(scene,own=false,preparation) {
     if (busy()) return ui.notice('结束当前对话后再换情境。')
@@ -119,6 +122,7 @@ export function createScenes({prefs,ui,api,lesson,ready,busy,apply,receipt,reset
     predictions=0
     source=!scene ? undefined : lesson().memoryRevision===null ? 'private' : own ? 'own' : 'personal'
     selected=scene
+    preparationVersion=preparation?.version
     apply(preparation)
     if(scene && prefs.autoArt!==false) paint(true)
   }
@@ -168,7 +172,7 @@ export function createScenes({prefs,ui,api,lesson,ready,busy,apply,receipt,reset
     } finally { if (request===job) request=null }
   }
   return {
-    current:()=>selected,source:()=>source,stop,reset,stage,pictureAction,clearImage,background,direct,discard,
+    current:()=>selected,source:()=>source,version:()=>preparationVersion,stop,reset,stage,pictureAction,clearImage,background,direct,discard,
     actions:{
       scene:()=>choose(),editIdea:()=>choose(draft),inventScene:invent,acceptScene:()=>suggested && stage(suggested),clearScene:()=>stage(null),paint:()=>paint(),
       ownScene:()=>{
@@ -197,7 +201,7 @@ export function createPreparation({api,scope,refresh,storage}) {
     cancel()
     if(!state)return
     const {key,language,version,memoryRevision,focus,materials}=state
-    const entry=draft={key,controller:new AbortController()}
+    const entry=draft={key,version,controller:new AbortController()}
     const current=()=>entry===draft && valid()
     const signal=entry.controller.signal
     let recentTitles=[]
@@ -208,21 +212,23 @@ export function createPreparation({api,scope,refresh,storage}) {
     } catch {}
     try {
       const result=await api('scenario',{language,intent:'learn',memoryRevision,version,warmup:true,recentTitles,messages:[]},signal)
+      const scene=recentTitles.includes(result.scenario?.title)?null:result.scenario
+      const ideas=teachingIdeas(result.ideas)
       if(entry.suggest && !signal.aborted) {
-        const scene=result.scenario
-        if(scene && !recentTitles.includes(scene.title))entry.suggest(scene,result.usage)
+        if(scene || ideas?.length)entry.suggest(scene,result.usage,ideas)
         return
       }
       if(!current())return
-      const scene=result.scenario
       entry.usage=result.usage
       entry.resolved=true
-      if(!scene || recentTitles.includes(scene.title))return
+      if(ideas?.length)entry.ideas=ideas
+      if(!scene)return
       entry.scene=scene
       refresh()
       if(!materials || !current())return
       const situation=[scene.title,scene.place,scene.role,scene.situation].filter(Boolean).join(' · ')
       entry.preview=api('visual',{language,focus,intent:'learn',scene:'custom',situation,
+        preparationVersion:version,preparationRevision:memoryRevision,
         memoryRevision:null,messages:[],elapsedSeconds:0},signal).catch(()=>null)
       entry.result=await entry.preview
     } catch {
@@ -247,5 +253,11 @@ export function createPreparation({api,scope,refresh,storage}) {
     }
     return entry
   }
-  return {prepare,cancel,take,scene:()=>valid()?draft.scene:null}
+  async function confirm({language,version,memoryRevision}) {
+    try {
+      const status=await api('plan/read',{language,version,memoryRevision,checkPreparation:true},AbortSignal.timeout(900))
+      return status.current===true
+    } catch {return false}
+  }
+  return {prepare,cancel,take,confirm,scene:()=>valid()?draft.scene:null}
 }

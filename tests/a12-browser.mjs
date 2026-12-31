@@ -99,7 +99,7 @@ export async function ordinaryClassroom(browser,root) {
   }
   try {
     await page.goto(app.url)
-    await act('beginClass')
+    await act('learners')
     await act('newLearner')
     await page.fill('#loginName','Lin')
     await act('enterLearner')

@@ -43,7 +43,7 @@ export async function sceneContinuity({page,provider,requests}) {
   try {
     await page.setViewportSize({width:1360,height:860})
     await page.goto(app.url)
-    await act('beginClass')
+    await act('learners')
     await act('newLearner')
     await page.fill('#loginName','Juniper')
     await act('enterLearner')

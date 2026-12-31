@@ -92,7 +92,7 @@ export async function speechTransition({page,peer,provider,requests,preview}) {
 
   try {
     await page.goto(app.url)
-    await act('beginClass')
+    await act('learners')
     await act('newLearner')
     await page.fill('#loginName','Perry')
     await act('enterLearner')

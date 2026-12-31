@@ -261,6 +261,7 @@ export function createMemory(file) {
     return {revision:memoryRevision.get().revision,items,...preference && {priority:preference}}
   }
 
+  const hasHistory=db.prepare('SELECT 1 FROM evidence WHERE language=? AND fact IS NOT NULL LIMIT 1')
   function readPlan(language) {
     const initial = emptyPlan(language)
     const row = lookupPlan.get(initial.language)
@@ -269,7 +270,8 @@ export function createMemory(file) {
     const study=studies.read(initial.language,row.version)
     const connections=history.connections(initial.language)
     const linkedEvidence=history.links(initial.language,plan)
-    return {...row,automatic:Boolean(row.automatic),plan,...linkedEvidence.length && {linkedEvidence},
+    return {...row,automatic:Boolean(row.automatic),plan,...hasHistory.get(initial.language) && {hasHistory:true},
+      ...linkedEvidence.length && {linkedEvidence},
       ...connections.length && {connections},...study && {study}}
   }
 

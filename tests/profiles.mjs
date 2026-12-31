@@ -54,14 +54,36 @@ export async function profiles({browser,dir,lock,preview}) {
     await p.getByLabel('学习者 · '+name,{exact:true}).waitFor({timeout:7500})
     await p.locator('#studio[data-plan=loaded]').waitFor({timeout:7500})
   }
-  const sends=[]
+  const sends=[],unexpected=[]
+  await context.route(/\/api\/(chat|live|plan|plan\/history|scenario|visual|backdrop|coach|clip)$/,route=>{
+    unexpected.push(new URL(route.request().url()).pathname)
+    return route.abort()
+  })
+  await context.addInitScript(()=>{
+    navigator.mediaDevices.getUserMedia=()=>{window.openedMic=true;throw new Error('unexpected microphone request')}
+  })
   context.on('request',req=>{
     if(req.url().endsWith('/api/learners/enter')) sends.push(req.postDataJSON())
   })
   try {
     await page.goto(app.url)
-    await asLearner(page,'Lin')
+    const meet=()=>page.getByRole('button',{name:'和 Elena 见面'}).click()
+    const pickLin=()=>page.locator('[data-act=pickLearner][data-value=Lin]').click()
+    let reads=0
+    page.on('request',request=>{if(request.url().endsWith('/api/plan/read'))reads++})
+    await meet()
+    await pickLin()
+    await ready(page,'Lin')
     assert.equal(await id(page),original)
+    await page.locator('#sheet[data-panel=begin] #firstWords').waitFor()
+    assert.equal(reads,1)
+    assert((await page.innerText('#inside')).includes('Lin'))
+    for(const action of ['meetVoice','meetText']) assert(await page.locator('[data-act='+action+']').isEnabled())
+    assert(!await page.evaluate(()=>window.openedMic))
+    await page.keyboard.press('Escape')
+    await page.reload()
+    await ready(page,'Lin')
+    assert(await page.locator('#sheet').isHidden())
     await page.click('header [data-act=settings]')
     assert.equal(await page.getAttribute('#voiceId','data-voice'),'tanyang')
     await page.click('#voiceId')
@@ -76,6 +98,7 @@ export async function profiles({browser,dir,lock,preview}) {
     await ready(other,'Lin')
     assert.equal(await other.innerText('#language'),'日语')
     await asLearner(other,'Jun')
+    assert(await other.locator('#sheet').isHidden())
     const second=await id(other)
     assert.match(second,/^[a-f0-9-]{36}$/)
     assert.notEqual(original,second)
@@ -109,6 +132,29 @@ export async function profiles({browser,dir,lock,preview}) {
     await page.getByLabel('选择学习者',{exact:true}).waitFor()
     assert.equal(await id(page),null)
     assert(!await page.locator('[data-act=guest]').count())
+    await meet()
+    await page.click('[data-act=newLearner]')
+    await page.locator('#loginName').waitFor()
+    await page.keyboard.press('Escape')
+    await asLearner(page,'Lin')
+    assert(await page.locator('#sheet').isHidden())
+    await page.evaluate(()=>{sessionStorage.removeItem('avela.identity');localStorage.removeItem('avela.lastLearner')})
+    await page.reload()
+    await meet()
+    const slow=Promise.withResolvers(),resume=Promise.withResolvers()
+    await page.route('**/api/plan/read',async route=>{
+      slow.resolve()
+      await resume.promise
+      await route.continue()
+    },{times:1})
+    try {
+      await pickLin()
+      await slow.promise
+      await page.click('header [data-act=settings]')
+    } finally {resume.resolve()}
+    await ready(page,'Lin')
+    assert.equal(await page.locator('#sheet[open]').getAttribute('data-panel'),'settings')
+    assert.deepEqual(unexpected,[])
     const check=new DatabaseSync(registry,{readOnly:true})
     try {
       assert.deepEqual(check.prepare('SELECT * FROM learner WHERE id=?').get(original),old)
